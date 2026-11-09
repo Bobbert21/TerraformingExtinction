@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngineInternal;
 
 
 public class TriggerProcessing : MonoBehaviour
@@ -140,7 +141,7 @@ public class TriggerProcessing : MonoBehaviour
             if (mostImpactfulModRValue >= selfMainCPort.characterPsyche.ExpectationLearningThreshold)
             {
                 //Trigger learning process 
-                learningProcess.LearningProcessTrigger();
+                learningProcess.LearningProcessExpectationalTrigger();
             }
         }
     }
@@ -148,14 +149,29 @@ public class TriggerProcessing : MonoBehaviour
     //called from repercussion
     public void CheckGroundedTrigger(double lValue, double dbValue, double nbValue)
     {
-        double maxValue = Math.Max(lValue, Math.Max(dbValue, nbValue));
+        double scaledLValue = DMCalculationFunctions.ScaleSurvivalStatChange(
+            lValue,
+            selfMainCPort.characterPhysical.Stats.L
+        );
+        double scaledDBValue = DMCalculationFunctions.ScaleSurvivalStatChange(
+            dbValue,
+            selfMainCPort.characterPhysical.Stats.DB
+        );
+        double scaledNBValue = DMCalculationFunctions.ScaleSurvivalStatChange(
+            nbValue,
+            selfMainCPort.characterPhysical.Stats.NB
+        );
+
+        double maxValue = Math.Max(scaledLValue, Math.Max(scaledDBValue, scaledNBValue));
 
         double groundedThreshold = selfMainCPort.characterPsyche.GroundedLearningThreshold;
 
         if (maxValue >= groundedThreshold)
         {
             //Trigger learning process 
-            learningProcess.LearningProcessTrigger();
+            DecisionMemory decisionMemory = selfMainCPort.characterPsyche.DecisionMemoryBank;
+            ScenarioMemory scenarioMemory = selfMainCPort.characterPsyche.ScenarioMemoryBank;
+            learningProcess.LearningProcessGroundedTrigger(new RelationshipValues((float)scaledLValue, (float)scaledDBValue, (float)scaledNBValue), decisionMemory, scenarioMemory);
         }
     }
 
@@ -166,24 +182,51 @@ public class TriggerProcessing : MonoBehaviour
         double groundedThreshold =
             selfMainCPort.characterPsyche.GroundedLearningThreshold;
 
+        double maxValue = double.MinValue;
+
+        RelationshipValues maxModRValues = new();
+
         foreach (CharacterMainCPort envMainCPort in envCPortToSubIdMap.Keys)
         {
             RelationshipValues modRValues =
                 envCPortToSubIdMap[envMainCPort].RelationshipNode.ModRValues;
 
-            double maxValue = Math.Max(
+            double scaledLChange = DMCalculationFunctions.ScaleSurvivalStatChange(
                 modRValues.LivelihoodValue,
+                selfMainCPort.characterPhysical.Stats.L
+            );
+
+            double scaledDBChange = DMCalculationFunctions.ScaleSurvivalStatChange(
+                modRValues.DefensiveBelongingValue,
+                selfMainCPort.characterPhysical.Stats.DB
+            );
+
+            double scaledNBChange = DMCalculationFunctions.ScaleSurvivalStatChange(
+                modRValues.NurtureBelongingValue,
+                selfMainCPort.characterPhysical.Stats.NB
+            );
+
+            double localMaxChangedValue = Math.Max(
+                scaledLChange,
                 Math.Max(
-                    modRValues.DefensiveBelongingValue,
-                    modRValues.NurtureBelongingValue
+                    scaledDBChange,
+                    scaledNBChange
                 )
             );
 
-            if (maxValue >= groundedThreshold)
+            if(localMaxChangedValue > maxValue)
             {
-                learningProcess.LearningProcessTrigger();
-                return;
+                maxValue = localMaxChangedValue;
+                maxModRValues.AddValues(modRValues);
             }
+        }
+
+        if (maxValue >= groundedThreshold && maxModRValues != null)
+        {
+            DecisionMemory decisionMemory = selfMainCPort.characterPsyche.DecisionMemoryBank;
+            ScenarioMemory scenarioMemory = selfMainCPort.characterPsyche.ScenarioMemoryBank;
+            //Trigger learning process 
+            learningProcess.LearningProcessGroundedTrigger(maxModRValues, decisionMemory, scenarioMemory);
         }
     }
 }

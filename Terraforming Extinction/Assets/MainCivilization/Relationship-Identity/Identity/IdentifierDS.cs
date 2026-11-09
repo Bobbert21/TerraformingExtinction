@@ -125,6 +125,7 @@ public class SubIdentifierNode
     //Adopted values before zero point
     public List<ActionCharacteristicWithValue> LearningPeriodActionCharacteristicsWithValue = new();
     public List<AppearanceCharacteristicWithValue> LearningPeriodAppearanceCharacteristicsWithValue = new();
+    //Ne nodes for relationships as there are Ni (or decision nodes) in these. So for example kitchen Ne and then Ni Decisions like cooking, cleaning, etc. 
     public List<NeScenarioNode> RelationshipNodes = new();
     //adopted relationships values before zero value
     public List<NeScenarioNode> LearningPeriodRelationshipValues = new();

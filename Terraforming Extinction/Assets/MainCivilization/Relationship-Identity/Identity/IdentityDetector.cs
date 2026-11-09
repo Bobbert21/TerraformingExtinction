@@ -160,6 +160,7 @@ public class IdentityDetector : MonoBehaviour
             }
             //Calls for potential learning (Expectation)
             triggerProcessing.CheckExpectationalTrigger(envCPortToSubIdMap);
+            //If anything significant happen (above threshold), will re-learn
             triggerProcessing.CheckGroundedTrigger(envCPortToSubIdMap);
             decisionMaking.ActionSelection(envCPortToSubIdMap);
         }

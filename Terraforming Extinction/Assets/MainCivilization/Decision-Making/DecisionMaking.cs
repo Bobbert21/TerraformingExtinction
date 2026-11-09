@@ -616,6 +616,7 @@ public class DecisionMaking : MonoBehaviour
 
         }
 
+        //TEST: Log in the memories that is associated with a decision?
 
         //Can test final output
         //Final output
