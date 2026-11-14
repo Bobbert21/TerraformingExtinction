@@ -649,12 +649,12 @@ public static class AdaptiveIdentifierFunctions
 
         //Mixing relationship nodes
         //Deep copy
-        newCollectiveAnchor.RelationshipNodes = subIdentifierNode1.RelationshipNodes
+        newCollectiveAnchor.ScenarioRelationshipNode = subIdentifierNode1.ScenarioRelationshipNode
             .Select(rn => new NeScenarioNode(rn, newCollectiveAnchor))
             .ToList();
 
 
-        foreach (NeScenarioNode relationshipNode in subIdentifierNode1.RelationshipNodes)
+        foreach (NeScenarioNode relationshipNode in subIdentifierNode1.ScenarioRelationshipNode)
         {
             //Mixing means that it will add values together if they both exist in there
             newCollectiveAnchor.AddRelationshipNode(relationshipNode);

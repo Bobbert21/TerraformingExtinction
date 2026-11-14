@@ -169,19 +169,18 @@ public class IdentityDetector : MonoBehaviour
 
     private NeScenarioNode findRelationshipNode(SubIdentifierNode foundSubIdentifierNode, EnumActionCharacteristics actionCommitting)
     {
-        List<NeScenarioNode> relationshipNodes = foundSubIdentifierNode.RelationshipNodes;
+        NeScenarioNode relationshipNodes = foundSubIdentifierNode.ScenarioRelationshipNode;
 
-        foreach (NeScenarioNode relationshipNode in relationshipNodes) 
-        { 
-            if(relationshipNode.ActionContext == actionCommitting)  
-            {
-                return relationshipNode;
-            }
+        if(relationshipNodes != null)
+        {
+            
+            return relationshipNodes;
+          
         }
 
         //If hasn't found any nodes, then create a new one
 
-        NeScenarioNode newRelationshipNode = new NeScenarioNode(actionCommitting.ToString(), new RelationshipValues(0, 0, 0), new RelationshipValues(0, 0, 0), actionCommitting, null, null, 0, foundSubIdentifierNode);
+        NeScenarioNode newRelationshipNode = new NeScenarioNode(actionCommitting.ToString(), new RelationshipValues(0, 0, 0), new RelationshipValues(0, 0, 0), null, null, 0, foundSubIdentifierNode);
         foundSubIdentifierNode.AddRelationshipNode(newRelationshipNode);
 
         return newRelationshipNode;
@@ -276,13 +275,34 @@ public class IdentityDetector : MonoBehaviour
                 }
 
                 //adopt the relationship nodes
-                foreach(NeScenarioNode relationshipNode in foundSubIdentifierNode.RelationshipNodes)
+                // Adopt the relationship node
+                NeScenarioNode relationshipNode = foundSubIdentifierNode.ScenarioRelationshipNode;
+
+                if (relationshipNode != null)
                 {
-                    RelationshipValues newPRValues = new(relationshipNode.PRValues.LivelihoodValue * adoptedValue, relationshipNode.PRValues.DefensiveBelongingValue * adoptedValue, relationshipNode.PRValues.NurtureBelongingValue * adoptedValue);
-                    RelationshipValues newModRValues = new(relationshipNode.ModRValues.LivelihoodValue * adoptedValue, relationshipNode.ModRValues.DefensiveBelongingValue * adoptedValue, relationshipNode.ModRValues.NurtureBelongingValue * adoptedValue);
-                    NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode.Name, newPRValues, 
-                        newModRValues, relationshipNode.ActionContext, relationshipNode.ResponseNodes, relationshipNode.ActionPlanNodes, 0, foundSubIdentifierNode);
-                    newSubIdentifierNode.AddRelationshipNode(newRelationshipNode);  
+                    RelationshipValues newPRValues = new(
+                        relationshipNode.PRValues.LivelihoodValue * adoptedValue,
+                        relationshipNode.PRValues.DefensiveBelongingValue * adoptedValue,
+                        relationshipNode.PRValues.NurtureBelongingValue * adoptedValue
+                    );
+
+                    RelationshipValues newModRValues = new(
+                        relationshipNode.ModRValues.LivelihoodValue * adoptedValue,
+                        relationshipNode.ModRValues.DefensiveBelongingValue * adoptedValue,
+                        relationshipNode.ModRValues.NurtureBelongingValue * adoptedValue
+                    );
+
+                    NeScenarioNode newRelationshipNode = new NeScenarioNode(
+                        relationshipNode.Name,
+                        newPRValues,
+                        newModRValues,
+                        relationshipNode.ResponseNodes,
+                        relationshipNode.ActionPlanNodes,
+                        0,
+                        foundSubIdentifierNode
+                    );
+
+                    newSubIdentifierNode.AddRelationshipNode(newRelationshipNode);
                 }
 
                 return newSubIdentifierNode;
@@ -312,13 +332,36 @@ public class IdentityDetector : MonoBehaviour
                     float adoptedValue = 1.0f;
 
 
-                    foreach (NeScenarioNode relationshipNode in identifierNode.RelationshipNodes)
+                    // Adopt the relationship node
+                    NeScenarioNode relationshipNode = identifierNode.ScenarioRelationshipNode;
+
+                    if (relationshipNode != null)
                     {
-                        RelationshipValues newPRValues = new(relationshipNode.PRValues.LivelihoodValue * adoptedValue, relationshipNode.PRValues.DefensiveBelongingValue * adoptedValue, relationshipNode.PRValues.NurtureBelongingValue * adoptedValue);
-                        RelationshipValues newModRValues = new(relationshipNode.ModRValues.LivelihoodValue * adoptedValue, relationshipNode.ModRValues.DefensiveBelongingValue * adoptedValue, relationshipNode.ModRValues.NurtureBelongingValue * adoptedValue);
-                        NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode.Name, newPRValues, newModRValues, relationshipNode.ActionContext, 
-                            relationshipNode.ResponseNodes, relationshipNode.ActionPlanNodes, 0, newSubIdentifierNode);
-                        Debug.Log("Adding relationship node " + newRelationshipNode.Name + " to subidentifier node " + newSubIdentifierNode.SubIdentifierName);
+                        RelationshipValues newPRValues = new(
+                            relationshipNode.PRValues.LivelihoodValue * adoptedValue,
+                            relationshipNode.PRValues.DefensiveBelongingValue * adoptedValue,
+                            relationshipNode.PRValues.NurtureBelongingValue * adoptedValue
+                        );
+
+                        RelationshipValues newModRValues = new(
+                            relationshipNode.ModRValues.LivelihoodValue * adoptedValue,
+                            relationshipNode.ModRValues.DefensiveBelongingValue * adoptedValue,
+                            relationshipNode.ModRValues.NurtureBelongingValue * adoptedValue
+                        );
+
+                        NeScenarioNode newRelationshipNode = new NeScenarioNode(
+                            relationshipNode.Name,
+                            newPRValues,
+                            newModRValues,
+                            relationshipNode.ResponseNodes,
+                            relationshipNode.ActionPlanNodes,
+                            0,
+                            newSubIdentifierNode
+                        );
+
+                        Debug.Log("Adding relationship node " + newRelationshipNode.Name +
+                                  " to subidentifier node " + newSubIdentifierNode.SubIdentifierName);
+
                         newSubIdentifierNode.AddRelationshipNode(newRelationshipNode);
                     }
 

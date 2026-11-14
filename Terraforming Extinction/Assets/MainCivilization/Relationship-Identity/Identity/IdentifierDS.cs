@@ -25,7 +25,7 @@ public class IdentifierNode
     public EnumIdentifiers Identifier;
     public IdentifierNode Parent;
     public RelationshipPersonalTreeSO Tracker; // Reference to the parent ScriptableObject
-    public List<NeScenarioNode> RelationshipNodes = new();
+    public NeScenarioNode ScenarioRelationshipNode = new();
     public List<IdentifierNode> Children = new();
     public List<SubIdentifierNode> SubIdentifiers = new();
 
@@ -35,7 +35,7 @@ public class IdentifierNode
         {
             Identifier = this.Identifier,
             Tracker = newRPT,
-            RelationshipNodes = new List<NeScenarioNode>(), // fill later
+            ScenarioRelationshipNode = new NeScenarioNode(), // fill later
             Children = new List<IdentifierNode>(),
             SubIdentifiers = new List<SubIdentifierNode>()
         };
@@ -45,10 +45,10 @@ public class IdentifierNode
             newNode.Parent = Parent.DeepCopy(newRPT);
 
         // Copy relationship nodes, passing the *new* identifier
-        if (RelationshipNodes != null)
+        if (ScenarioRelationshipNode != null)
         {
-            foreach (var r in RelationshipNodes)
-                newNode.RelationshipNodes.Add(r.DeepCopy(null, newNode));
+            newNode.ScenarioRelationshipNode =
+                ScenarioRelationshipNode.DeepCopy(null, newNode);
         }
 
         // Copy children, passing new RPT
@@ -98,8 +98,7 @@ public class IdentifierNode
 
     public void AddRelationshipNode(NeScenarioNode relationshipNode)
     {
-        NeScenarioNode existingRelationshipNode = RelationshipNodes.
-            FirstOrDefault(r => r.ActionContext == relationshipNode.ActionContext);
+        NeScenarioNode existingRelationshipNode = ScenarioRelationshipNode;
 
         if (existingRelationshipNode != null)
         {
@@ -110,7 +109,7 @@ public class IdentifierNode
         else
         {
             //Add deep copy
-            RelationshipNodes.Add(new NeScenarioNode(relationshipNode, null, this));
+            ScenarioRelationshipNode = new NeScenarioNode(relationshipNode, null, this);
         }
 
     }
@@ -126,9 +125,9 @@ public class SubIdentifierNode
     public List<ActionCharacteristicWithValue> LearningPeriodActionCharacteristicsWithValue = new();
     public List<AppearanceCharacteristicWithValue> LearningPeriodAppearanceCharacteristicsWithValue = new();
     //Ne nodes for relationships as there are Ni (or decision nodes) in these. So for example kitchen Ne and then Ni Decisions like cooking, cleaning, etc. 
-    public List<NeScenarioNode> RelationshipNodes = new();
+    public NeScenarioNode ScenarioRelationshipNode = new();
     //adopted relationships values before zero value
-    public List<NeScenarioNode> LearningPeriodRelationshipValues = new();
+    public NeScenarioNode LearningPeriodRelationshipValues = new();
     public bool isZeroPoint = false;
     public bool isAnchor = false;
     public SubIdentifierNode Heuristic = null; 
@@ -165,8 +164,7 @@ public class SubIdentifierNode
 
     public NeScenarioNode GetMainRelationshipNode()
     {
-        NeScenarioNode mainNode = RelationshipNodes
-            .FirstOrDefault(r => r.ActionContext == EnumActionCharacteristics.Main);
+        NeScenarioNode mainNode = ScenarioRelationshipNode;
 
         return mainNode;
     }
@@ -229,8 +227,7 @@ public class SubIdentifierNode
     //This is for mixing together relationship nodes when creating new collective node
     public void AddRelationshipNode(NeScenarioNode relationshipNode)
     {
-        NeScenarioNode existingRelationshipNode = RelationshipNodes.
-            FirstOrDefault(r => r.ActionContext == relationshipNode.ActionContext);
+        NeScenarioNode existingRelationshipNode = ScenarioRelationshipNode;
 
         if (existingRelationshipNode != null)
         {
@@ -241,7 +238,7 @@ public class SubIdentifierNode
         else
         {
             //Add deep copy
-            RelationshipNodes.Add(new NeScenarioNode(relationshipNode, this, null));
+            ScenarioRelationshipNode = new NeScenarioNode(relationshipNode, this, null);
         }
     
     }

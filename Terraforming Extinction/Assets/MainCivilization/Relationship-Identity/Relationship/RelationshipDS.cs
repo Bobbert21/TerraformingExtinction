@@ -66,7 +66,8 @@ public class NeScenarioNode
     public IdentifierNode ParentIdentifierNode;
     public RelationshipValues PRValues;
     public RelationshipValues ModRValues;
-    public EnumActionCharacteristics ActionContext;
+    //COULD I DELETE THIS ActionContext? The Ni decision node already covers this right? Why do I need to know which scenario action this is. 
+    //public EnumActionCharacteristics ActionContext;
     public List<NiDecisionNode> ResponseNodes;
     public List<NiDecisionNode> ActionPlanNodes;
     public List<(NeScenarioNode neNode, int habitCounter)> ProceedingScenarios = new();
@@ -84,7 +85,7 @@ public class NeScenarioNode
         ParentIdentifierNode = parentIdentifierNode;
         PRValues = new RelationshipValues(other.PRValues);  
         ModRValues = new RelationshipValues(other.ModRValues);
-        ActionContext = other.ActionContext; // enums are value types, so direct copy is fine
+        //ActionContext = other.ActionContext; // enums are value types, so direct copy is fine
         ResponseNodes = new List<NiDecisionNode>();
         ActionPlanNodes = new List<NiDecisionNode>();
         //Deep copy the ProceedingScenarios list
@@ -122,7 +123,7 @@ public class NeScenarioNode
             Name,
             new RelationshipValues(PRValues),
             new RelationshipValues(ModRValues),
-            ActionContext,
+            //ActionContext,
             new List<NiDecisionNode>(), // empty for now
             new List<NiDecisionNode>(),
             HabitCounter,
@@ -150,7 +151,7 @@ public class NeScenarioNode
         return newNode;
     }
 
-    public NeScenarioNode(string name, RelationshipValues pRValues, RelationshipValues modRValues, EnumActionCharacteristics actionContext, 
+    public NeScenarioNode(string name, RelationshipValues pRValues, RelationshipValues modRValues,  
         List<NiDecisionNode> responseNodes, List<NiDecisionNode> actionPlanNodes, int habitCounter = 0, SubIdentifierNode parentSubIdentifierNode = null, 
         IdentifierNode parentIdentifierNode = null, List<(NeScenarioNode neNode, int habitCounter)> proceedingScenarios = null,
         List<(NeScenarioNode neNode, int habitCounter)> precedingScenarios = null)
@@ -160,7 +161,7 @@ public class NeScenarioNode
         ParentIdentifierNode = parentIdentifierNode;
         PRValues = pRValues;
         ModRValues = modRValues;
-        ActionContext = actionContext;
+        //ActionContext = actionContext;
         ResponseNodes = responseNodes;
         ActionPlanNodes = actionPlanNodes;
         HabitCounter = habitCounter;

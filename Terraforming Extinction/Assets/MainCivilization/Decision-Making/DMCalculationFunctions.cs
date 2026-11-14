@@ -161,7 +161,7 @@ public static class DMCalculationFunctions
                     {
                         //Find the main relationship node which is context = none
                         SubIdentifierNode selfIdentifierNode = agent.characterPsyche.GetSelfSubIdentifier();
-                        NeScenarioNode mainRelationshipNode = selfIdentifierNode.RelationshipNodes.FirstOrDefault(r => r.ActionContext == EnumActionCharacteristics.Main);
+                        NeScenarioNode mainRelationshipNode = selfIdentifierNode.ScenarioRelationshipNode;
 
                         targetInAgentRelationshipValues.Add(
                                 relationType switch
@@ -178,7 +178,7 @@ public static class DMCalculationFunctions
                         SubIdentifierNode envSubIdentifierNode = env.characterPsyche.GetSelfSubIdentifier();
                         SubIdentifierNode foundAgentInEnvRPT = AdaptiveIdentifierFunctions.FindSubidentifierNodeWithAppearanceAndAction(env.characterPsyche.RelationshipPersonalTree, envSubIdentifierNode.Parent.Identifier, agentAppearances, agentActions);
 
-                        NeScenarioNode mainRelationshipNode = foundAgentInEnvRPT.RelationshipNodes.FirstOrDefault(r => r.ActionContext == EnumActionCharacteristics.Main);
+                        NeScenarioNode mainRelationshipNode = foundAgentInEnvRPT.ScenarioRelationshipNode;
 
                         targetInAgentRelationshipValues.Add(
                                 relationType switch
@@ -191,7 +191,7 @@ public static class DMCalculationFunctions
                     else if (entity == "N" && target == "N")
                     {
                         SubIdentifierNode envSubIdentifierNode = env.characterPsyche.GetSelfSubIdentifier();
-                        NeScenarioNode mainRelationshipNode = envSubIdentifierNode.RelationshipNodes.FirstOrDefault(r => r.ActionContext == EnumActionCharacteristics.Main);
+                        NeScenarioNode mainRelationshipNode = envSubIdentifierNode.ScenarioRelationshipNode;
                         targetInAgentRelationshipValues.Add(
                                 relationType switch
                                 {

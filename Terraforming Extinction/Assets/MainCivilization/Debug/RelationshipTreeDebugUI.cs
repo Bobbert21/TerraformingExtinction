@@ -192,7 +192,7 @@ public class RelationshipTreeDebugUI : MonoBehaviour
         Button relBtn = row.transform.Find("RelationshipNodesMoreInfoButton")?.GetComponent<Button>();
         if (relBtn != null)
         {
-            bool hasRelNodes = sub.RelationshipNodes != null && sub.RelationshipNodes.Count > 0;
+            bool hasRelNodes = sub.ScenarioRelationshipNode != null;
             relBtn.gameObject.SetActive(hasRelNodes);
 
             if (hasRelNodes)
@@ -234,32 +234,32 @@ public class RelationshipTreeDebugUI : MonoBehaviour
 
         System.Text.StringBuilder sb = new System.Text.StringBuilder();
 
-        foreach (var rel in sub.RelationshipNodes)
+
+        sb.AppendLine($"<b>{sub.ScenarioRelationshipNode.Name}</b>");
+        sb.AppendLine($"  Livelihood: {sub.ScenarioRelationshipNode.ModRValues.LivelihoodValue}");
+        sb.AppendLine($"  DefensiveBelonging: {sub.ScenarioRelationshipNode.ModRValues.DefensiveBelongingValue}");
+        sb.AppendLine($"  NurtureBelonging: {sub.ScenarioRelationshipNode.ModRValues.NurtureBelongingValue}");
+
+
+        if (sub.ScenarioRelationshipNode.ResponseNodes != null && sub.ScenarioRelationshipNode.ResponseNodes.Count > 0)
         {
-            sb.AppendLine($"<b>{rel.Name}</b>");
-            sb.AppendLine($"  Livelihood: {rel.ModRValues.LivelihoodValue}");
-            sb.AppendLine($"  DefensiveBelonging: {rel.ModRValues.DefensiveBelongingValue}");
-            sb.AppendLine($"  NurtureBelonging: {rel.ModRValues.NurtureBelongingValue}");
-
-
-            if (rel.ResponseNodes != null && rel.ResponseNodes.Count > 0)
+            sb.AppendLine("<color=blue>  Responses:</color>");
+            foreach (var response in sub.ScenarioRelationshipNode.ResponseNodes)
             {
-                sb.AppendLine("<color=blue>  Responses:</color>");
-                foreach (var response in rel.ResponseNodes)
-                {
-                    sb.AppendLine($"<color=blue>    - {response.Decision.Name}</color>");
-                    sb.AppendLine($"<color=blue>       Livelihood: {response.ModRValues.LivelihoodValue}</color>");
-                    sb.AppendLine($"<color=blue>       DefensiveBelonging: {response.ModRValues.DefensiveBelongingValue}</color>");
-                    sb.AppendLine($"<color=blue>       NurtureBelonging: {response.ModRValues.NurtureBelongingValue}</color>");
-                }
+                sb.AppendLine($"<color=blue>    - {response.Decision.Name}</color>");
+                sb.AppendLine($"<color=blue>       Livelihood: {response.ModRValues.LivelihoodValue}</color>");
+                sb.AppendLine($"<color=blue>       DefensiveBelonging: {response.ModRValues.DefensiveBelongingValue}</color>");
+                sb.AppendLine($"<color=blue>       NurtureBelonging: {response.ModRValues.NurtureBelongingValue}</color>");
             }
-
-
-            sb.AppendLine(); // spacing between relationship nodes
         }
+
+
+        sb.AppendLine(); // spacing between relationship nodes
+
 
         detailPanelContent.text = sb.ToString();
     }
+    
 
 
     private void ShowSubIdentifierDetail(SubIdentifierNode sub)

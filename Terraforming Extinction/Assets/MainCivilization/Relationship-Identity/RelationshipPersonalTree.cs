@@ -26,7 +26,7 @@ public class RelationshipPersonalTree
         RelationshipPersonalTreeSO relationshipPersonalTreeSODeepCopy = RelationshipPersonalTreeSO.DeepCopy();
 
         RootIdentifiers = relationshipPersonalTreeSODeepCopy.RootIdentifiers;
-        Debug.Log("Root Identifier copying into RPT with relationship node: " + RootIdentifiers[0].RelationshipNodes.Count);
+        Debug.Log("Root Identifier copying into RPT with relationship node: " + RootIdentifiers[0].ScenarioRelationshipNode.Count);
         MasterTree = relationshipPersonalTreeSODeepCopy.MasterTree;
         SelfIdentifier = relationshipPersonalTreeSODeepCopy.identifier;
         SelfSubIdentifier = relationshipPersonalTreeSODeepCopy.subIdentifier;
@@ -193,7 +193,7 @@ public class RelationshipPersonalTree
                 }
 
                 //Transcend relationship
-                foreach (NeScenarioNode relationshipNode in specificNode.RelationshipNodes)
+                foreach (NeScenarioNode relationshipNode in specificNode.ScenarioRelationshipNode)
                 {
                     NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode, heuristicNode);
 
@@ -213,7 +213,7 @@ public class RelationshipPersonalTree
             else
             {
                 //transcend to identifier node if there are no parent subidentifiers
-                foreach (NeScenarioNode relationshipNode in specificNode.RelationshipNodes)
+                foreach (NeScenarioNode relationshipNode in specificNode.ScenarioRelationshipNode)
                 {
                     NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode, null, specificNode.Parent);
 
@@ -260,7 +260,7 @@ public class RelationshipPersonalTree
                 }
 
                 //Trickle relationship
-                foreach (NeScenarioNode relationshipNode in heuristicNode.RelationshipNodes)
+                foreach (NeScenarioNode relationshipNode in heuristicNode.ScenarioRelationshipNode)
                 {
                     NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode, specificNode);
 
@@ -280,7 +280,7 @@ public class RelationshipPersonalTree
             //can only trickle relationship
             else
             {
-                foreach (NeScenarioNode relationshipNode in specificNode.Parent.RelationshipNodes)
+                foreach (NeScenarioNode relationshipNode in specificNode.Parent.ScenarioRelationshipNode)
                 {
                     NeScenarioNode newRelationshipNode = new NeScenarioNode(relationshipNode, specificNode);
 

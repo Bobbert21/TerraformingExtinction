@@ -171,7 +171,7 @@ public class TriggerProcessing : MonoBehaviour
             //Trigger learning process 
             DecisionMemory decisionMemory = selfMainCPort.characterPsyche.DecisionMemoryBank;
             ScenarioMemory scenarioMemory = selfMainCPort.characterPsyche.ScenarioMemoryBank;
-            learningProcess.LearningProcessGroundedTrigger(new RelationshipValues((float)scaledLValue, (float)scaledDBValue, (float)scaledNBValue), decisionMemory, scenarioMemory);
+            learningProcess.LearningProcessGroundedTrigger(new RelationshipValues((float)scaledLValue, (float)scaledDBValue, (float)scaledNBValue));
         }
     }
 
@@ -226,7 +226,7 @@ public class TriggerProcessing : MonoBehaviour
             DecisionMemory decisionMemory = selfMainCPort.characterPsyche.DecisionMemoryBank;
             ScenarioMemory scenarioMemory = selfMainCPort.characterPsyche.ScenarioMemoryBank;
             //Trigger learning process 
-            learningProcess.LearningProcessGroundedTrigger(maxModRValues, decisionMemory, scenarioMemory);
+            learningProcess.LearningProcessGroundedTrigger(maxModRValues);
         }
     }
 }

@@ -8,7 +8,8 @@ public static class RepercussionFunctions
     //Add Relationship Values from Repercussion
     //Get subidentity, then get the change, and add the relationship change based on LR
 
-
+    //I DON'T USE THIS ANYMORE. CAN AUTOMATICALLY CALL THE TRIGGER PROCESSING RATHER THAN USE THIS (reason being that this will do what grounded trigger do with the values and secnarios)
+    /**
     public static void ImplementRepercussion(
          SubIdentifierNode sourceNode,
          EnumActionCharacteristics actionContext,
@@ -89,4 +90,6 @@ public static class RepercussionFunctions
 
     }
 
+}
+    **/
 }

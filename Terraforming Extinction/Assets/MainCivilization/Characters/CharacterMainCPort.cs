@@ -13,11 +13,17 @@ public class CharacterMainCPort : MonoBehaviour
     public CharacterPsyche characterPsyche;
     public CharacterPhysical characterPhysical;
 
+    [Header("Learning and Memory")]
+    public LearningProcess learningProcess;
+    public TriggerProcessing triggerProcessing;
+
     private void Start()
     { 
         Name = characterMainCPortSO.Name;
         characterPsyche = new CharacterPsyche(characterMainCPortSO.CharacterPsycheSO);
         characterPhysical = new CharacterPhysical(characterMainCPortSO.CharacterPhysicalSO);
+        triggerProcessing = triggerProcessing ?? new TriggerProcessing();
+        learningProcess = learningProcess ?? new LearningProcess();
     }
 
     public void Initialize()

@@ -76,9 +76,9 @@ public class DecisionMemory
 
     // Return a list of scenarios that the character can consider
     // Prioritizing the most recent scenarios first then grab rest from all scenarios
-    public List<NiDecisionNode> GetConsideredScenarios(EnumPersonalityStats scenarioOfInterest = EnumPersonalityStats.None, float workingMemoryScenarioCapacity = 3, float fixatationScenarioTime = 50f)
+    public List<NiDecisionNode> GetConsideredScenarios(EnumPersonalityStats scenarioOfInterest = EnumPersonalityStats.None, float workingMemoryScenarioCapacity = 3, float workingMemoryDuration = 60f)
     {
-        UpdateRecentScenarios(fixatationScenarioTime);
+        UpdateRecentScenarios(workingMemoryDuration);
 
         var results = new List<NiDecisionNode>();
         var seen = new HashSet<NiDecisionNode>(); // avoid duplicates
@@ -125,13 +125,13 @@ public class DecisionMemory
     }
 
     // Fixation scenario time is the amount of fixation a character has on a scenario before it isn't recent and removes it
-    public void UpdateRecentScenarios(float fixatationScenarioTime = 10f)
+    public void UpdateRecentScenarios(float workingMemoryDuration = 60f)
     {
         float currentTime = Time.time;
-        RecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
-        LRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
-        NBRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
-        DBRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
+        RecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
+        LRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
+        NBRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
+        DBRecentDecisions.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
     }
 }
 
@@ -210,9 +210,9 @@ public class ScenarioMemory
 
     // Return a list of scenarios that the character can consider
     // Prioritizing the most recent scenarios first then grab rest from all scenarios
-    public List<NeScenarioNode> GetConsideredScenarios(EnumPersonalityStats scenarioOfInterest = EnumPersonalityStats.None, float workingMemoryScenarioCapacity = 3, float fixatationScenarioTime = 50f)
+    public List<NeScenarioNode> GetConsideredScenarios(EnumPersonalityStats scenarioOfInterest = EnumPersonalityStats.None, float workingMemoryScenarioCapacity = 3, float workingMemoryDuration = 60f)
     {
-        UpdateRecentScenarios(fixatationScenarioTime);
+        UpdateRecentScenarios(workingMemoryDuration);
 
         var results = new List<NeScenarioNode>();
         var seen = new HashSet<NeScenarioNode>(); // avoid duplicates
@@ -260,13 +260,13 @@ public class ScenarioMemory
     }
 
     //Fixation scenario time is the amount of fixation a character has on a scenario before it isn't recent and removes it
-    public void UpdateRecentScenarios(float fixatationScenarioTime = 10f)
+    public void UpdateRecentScenarios(float workingMemoryDuration = 10f)
     {
         float currentTime = Time.time;
-        RecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime); 
-        LRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
-        NBRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
-        DBRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > fixatationScenarioTime);
+        RecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration); 
+        LRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
+        NBRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
+        DBRecentScenarios.RemoveAll(entry => currentTime - entry.LastConsideredTime > workingMemoryDuration);
     }
 
 }
@@ -315,8 +315,13 @@ public class CharacterPsyche
     public double ImpulsiveInclinationLevel;
 
     //Learning Variables
+    [Header("Learning Variables")]
     public double ExpectationLearningThreshold;
     public double GroundedLearningThreshold;
+    //All events in woa that are accounted for in seconds
+    public double workingMemoryDuration = 60;
+    public int workingMemoryScenarioCapacity = 3;
+    public double LearningRate = 0.1;
 
     public DecisionMemory DecisionMemoryBank = new DecisionMemory();
     public ScenarioMemory ScenarioMemoryBank = new ScenarioMemory();
@@ -355,6 +360,9 @@ public class CharacterPsyche
         CognitiveStamina = characterPsycheSO.CognitiveStamina;
         DecisionMemoryBank = characterPsycheSO.DecisionMemoryBank;
         ScenarioMemoryBank = characterPsycheSO.ScenarioMemoryBank;
+        LearningRate = characterPsycheSO.LearningRate;
+        workingMemoryDuration = characterPsycheSO.workingMemoryDuration;
+        workingMemoryScenarioCapacity = characterPsycheSO.WorkingMemoryCapacity;
 
         //Clone the instincts instead of monobehavior inheritance
         Instincts = new List<InstinctSO>();

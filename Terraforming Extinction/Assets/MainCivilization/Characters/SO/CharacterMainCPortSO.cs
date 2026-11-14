@@ -9,4 +9,7 @@ public class CharacterMainCPortSO : ScriptableObject
     public CharacterPsycheSO CharacterPsycheSO;
     public CharacterPhysicalSO CharacterPhysicalSO;
 
+    [Header("Learning and Memory")]
+    public LearningProcess LearningProcess;
+    public TriggerProcessing TriggerProcessing;
 }

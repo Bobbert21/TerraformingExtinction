@@ -84,7 +84,7 @@ public class RelationshipNodeGraphWindow : EditorWindow
         {
             // Add a new RelationshipNode to this IdentifierNode
             
-            node.RelationshipNodes.Add(
+            node.ScenarioRelationshipNode.Add(
                 new NeScenarioNode
                     {
                         Name = "New Relationship",
@@ -100,11 +100,11 @@ public class RelationshipNodeGraphWindow : EditorWindow
 
         // Draw RelationshipNodes below IdentifierNode and above SubIdentifier
         float relationshipOffsetY = ySpacing * 0.5f;
-        if (node.RelationshipNodes != null)
+        if (node.ScenarioRelationshipNode != null)
         {
             Vector2 relationshipPos = new Vector2(position.x, position.y + relationshipOffsetY + 20);
             Vector2 identifierNodePos = new Vector2(position.x + 75, position.y + 60);
-            foreach (var relationshipNode in node.RelationshipNodes)
+            foreach (var relationshipNode in node.ScenarioRelationshipNode)
             {
                 DrawRelationshipNode(relationshipNode, relationshipPos, identifierNodePos);
                 relationshipPos.x += 120; // optional: offset each one visually
@@ -200,14 +200,14 @@ public class RelationshipNodeGraphWindow : EditorWindow
 
 
         // Draw RelationshipNodes between SubIdentifiers and IdentifierNode
-        if (subIdentifier.RelationshipNodes != null && subIdentifier.RelationshipNodes.Count > 0)
+        if (subIdentifier.ScenarioRelationshipNode != null && subIdentifier.ScenarioRelationshipNode.Count > 0)
         {
-            float offsetX = -((subIdentifier.RelationshipNodes.Count - 1) * 110f) / 2f;
-            for (int i = 0; i < subIdentifier.RelationshipNodes.Count; i++)
+            float offsetX = -((subIdentifier.ScenarioRelationshipNode.Count - 1) * 110f) / 2f;
+            for (int i = 0; i < subIdentifier.ScenarioRelationshipNode.Count; i++)
             {
                 Vector2 relationshipStart = new Vector2(position.x + 75 + offsetX + i * 110f, position.y - 10);
                 Vector2 parentPos = new Vector2(position.x + 75, position.y); // Adjusted to center above the subidentifier
-                DrawRelationshipNode(subIdentifier.RelationshipNodes[i], relationshipStart, parentPos);
+                DrawRelationshipNode(subIdentifier.ScenarioRelationshipNode[i], relationshipStart, parentPos);
             }
         }
 

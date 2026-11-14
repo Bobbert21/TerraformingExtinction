@@ -48,9 +48,14 @@ public class CharacterPsycheSO : ScriptableObject, ICharacterPsyche
     //Adjust the instinct personality trigger value. How likely to do instinct
     public double ImpulsiveInclinationLevel;
 
+    [Header("Learning Variables")]
     //Learning Variables
     public double ExpectationLearningThreshold;
     public double GroundedLearningThreshold;
+    //All events in woa that are accounted for in seconds
+    public double workingMemoryDuration = 60;
+    public int WorkingMemoryCapacity = 3;
+    public double LearningRate = 0.1;
 
 
     public int CognitiveStamina;
