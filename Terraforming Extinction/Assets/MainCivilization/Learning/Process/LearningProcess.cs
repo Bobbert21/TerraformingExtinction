@@ -7,24 +7,25 @@ public class LearningProcess : MonoBehaviour
 {
     // Start is called before the first frame update
     private CharacterPsyche characterPsyche;
-    public void LearningProcessGroundedTrigger(RelationshipValues maxModRValues)
-    {
-        // 1. Check all the events in past, Window of Association. This should include both the Scenario and Decision memory
-        // 2. Re-learn these with the new reward
+    private CharacterMainCPort selfMainCPort;
 
-        // 1. Get all memories within the Window of Association
+    private void Start()
+    {
+        selfMainCPort = GetComponent<CharacterMainCPort>();
+        characterPsyche = selfMainCPort.characterPsyche;
+    }
+    public void LearningProcessTrigger(TriggerData trigger)
+    {
         float currentTime = Time.time;
         float woATimeDuration = (float)characterPsyche.workingMemoryDuration;
-
         float woACutoffTime = currentTime - woATimeDuration;
+        float learningRate = (float)characterPsyche.LearningRate;
 
-        // 2. Filter Decision Memory
         List<DecisionMemoryEntry> woADecisions =
             characterPsyche.DecisionMemoryBank.RecentDecisions
             .Where(entry => entry.LastConsideredTime >= woACutoffTime)
             .ToList();
 
-        // 3. Filter Scenario Memory
         List<ScenarioMemoryEntry> woAScenarios =
             characterPsyche.ScenarioMemoryBank.RecentScenarios
             .Where(entry => entry.LastConsideredTime >= woACutoffTime)
@@ -35,7 +36,7 @@ public class LearningProcess : MonoBehaviour
             if (entry.Scenario == null)
                 continue;
 
-            ApplyRelationshipDelta(entry.Scenario.ModRValues, maxModRValues, (float)characterPsyche.LearningRate);
+            ApplyRelationshipDelta(entry.Scenario.ModRValues, trigger, learningRate);
         }
 
         foreach (DecisionMemoryEntry entry in woADecisions)
@@ -43,31 +44,46 @@ public class LearningProcess : MonoBehaviour
             if (entry.Decision == null)
                 continue;
 
-            ApplyRelationshipDelta(entry.Decision.ModRValues, maxModRValues, (float)characterPsyche.LearningRate);
+            ApplyRelationshipDelta(entry.Decision.ModRValues, trigger, learningRate);
         }
-
     }
 
+    // LearningProcess: no scaling here, and write back to the object
     private void ApplyRelationshipDelta(
-    RelationshipValues modRValues,
-    RelationshipValues maxModRValues,
-    float learningRate)
+        RelationshipValues current,
+        TriggerData trigger,
+        float learningRate)
     {
-        if (modRValues == null || maxModRValues == null)
+        if (current == null || trigger.Values == null)
             return;
 
-        if (maxModRValues.LivelihoodValue != 0f)
-            modRValues.LivelihoodValue += maxModRValues.LivelihoodValue * learningRate;
+        if (trigger.LivelihoodTriggered)
+        {
+            double currentLAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.LivelihoodValue, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
+            double triggerLAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.LivelihoodValue, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
+            current.LivelihoodValue +=
+                ((float)triggerLAdjusted - (float)currentLAdjusted) * learningRate;
+        }
+            
 
-        if (maxModRValues.DefensiveBelongingValue != 0f)
-            modRValues.DefensiveBelongingValue += maxModRValues.DefensiveBelongingValue * learningRate;
+        if (trigger.DefensiveBelongingTriggered)
+        {
+            double currentDBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.DefensiveBelongingValue, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
+            double triggerDBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.DefensiveBelongingValue, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
+            current.DefensiveBelongingValue +=
+                ((float)triggerDBAdjusted - (float)currentDBAdjusted) * learningRate;
+        }
 
-        if (maxModRValues.NurtureBelongingValue != 0f)
-            modRValues.NurtureBelongingValue += maxModRValues.NurtureBelongingValue * learningRate;
+
+        if (trigger.NurtureBelongingTriggered)
+        {
+            double currentNBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.NurtureBelongingValue, selfMainCPort.characterPhysical.Stats.NB, characterPsyche.RiskAversion);
+            double triggerNBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.NurtureBelongingValue, selfMainCPort.characterPhysical.Stats.NB, characterPsyche.RiskAversion);
+            current.NurtureBelongingValue +=
+                ((float)triggerNBAdjusted - (float)currentNBAdjusted) * learningRate;
+        }
+           
     }
 
-    public void LearningProcessExpectationalTrigger()
-    {
-
-    }
+    
 }

@@ -5,6 +5,29 @@ using System.Linq;
 using UnityEngine;
 using UnityEngineInternal;
 
+public readonly struct TriggerData
+{
+    public readonly RelationshipValues Values;
+    public readonly bool LivelihoodTriggered;
+    public readonly bool DefensiveBelongingTriggered;
+    public readonly bool NurtureBelongingTriggered;
+
+    public TriggerData(
+        RelationshipValues values,
+        bool livelihoodTriggered,
+        bool defensiveBelongingTriggered,
+        bool nurtureBelongingTriggered)
+    {
+        Values = values;
+        LivelihoodTriggered = livelihoodTriggered;
+        DefensiveBelongingTriggered = defensiveBelongingTriggered;
+        NurtureBelongingTriggered = nurtureBelongingTriggered;
+    }
+
+    public bool AnyTriggered =>
+        LivelihoodTriggered || DefensiveBelongingTriggered || NurtureBelongingTriggered;
+}
+
 
 public class TriggerProcessing : MonoBehaviour
 {
@@ -15,167 +38,79 @@ public class TriggerProcessing : MonoBehaviour
         selfMainCPort = GetComponent<CharacterMainCPort>();
         learningProcess = GetComponent<LearningProcess>();
     }
-    public void CheckExpectationalTrigger(Dictionary<CharacterMainCPort, SubIdentifierRelationshipNodeInfo> envCPortToSubIdMap)
+
+    //This compares the expectation and the actual change in stats. Receives from stats from repercussions. If satsifies, then sends to learning process
+    //Parameters needed: The RPT env relationship values and the repercussion stats. 
+    public void CheckExpectationalTrigger(RelationshipValues envInRPTExpectedModRValues, 
+        double lRepercussion, double dbRepercussion, double nbRepercussion)
     {
-        //1. Check if the change in stats (with survival adjusted) exceeds character's expectation threshold
+        //1. Check if the change in stats (with survival + risk adjusted) exceeds character's expectation threshold
         //2. If so trigger the learning process
 
-        //Notes: Have to consider using risk inclinement for negative triggers. 
-        foreach (CharacterMainCPort envMainCPort in envCPortToSubIdMap.Keys)
+        //Notes: Have to consider using risk inclinement for negative rewards. Scale by survival by default
+
+        double expectationalThreshold = selfMainCPort.characterPsyche.ExpectationLearningThreshold;
+
+        var stats = selfMainCPort.characterPhysical.Stats;
+
+        double lRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(lRepercussion, stats.L, selfMainCPort.characterPsyche.RiskAversion);
+        double dbRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(dbRepercussion, stats.DB, selfMainCPort.characterPsyche.RiskAversion);
+        double nbRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(nbRepercussion, stats.NB, selfMainCPort.characterPsyche.RiskAversion);
+
+        double lExpectationAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(envInRPTExpectedModRValues.LivelihoodValue, stats.L, selfMainCPort.characterPsyche.RiskAversion);
+        double dbExpectationAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(envInRPTExpectedModRValues.DefensiveBelongingValue, stats.DB, selfMainCPort.characterPsyche.RiskAversion);
+        double nbExpectationAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(envInRPTExpectedModRValues.NurtureBelongingValue, stats.NB, selfMainCPort.characterPsyche.RiskAversion);
+
+        double lDiff = Math.Abs(lExpectationAdjusted - lRepercussionAdjusted);
+        double dbDiff = Math.Abs(dbExpectationAdjusted - dbRepercussionAdjusted);
+        double nbDiff = Math.Abs(nbExpectationAdjusted - nbRepercussionAdjusted);
+
+        TriggerData expectationalTriggerData = new TriggerData(
+            //Pass the raw values. Learning will apply the change
+            new RelationshipValues((float)lRepercussion, (float)dbRepercussion, (float)nbRepercussion),
+            livelihoodTriggered: lDiff >= expectationalThreshold,
+            defensiveBelongingTriggered: dbDiff >= expectationalThreshold,
+            nurtureBelongingTriggered: nbDiff >= expectationalThreshold
+        );
+
+
+
+        //Trigger learning process (shared with grounded)
+        if (expectationalTriggerData.AnyTriggered)
         {
-            SubIdentifierRelationshipNodeInfo subIdentifierRelationshipNodeInfo = envCPortToSubIdMap[envMainCPort];
-            RelationshipValues envModRValues = envCPortToSubIdMap[envMainCPort].RelationshipNode.ModRValues;
-
-            var allEnvModRValues = new Dictionary<EnumPersonalityStats, double>
-            {
-                { EnumPersonalityStats.L , envModRValues.LivelihoodValue},
-                {EnumPersonalityStats.DB, envModRValues.DefensiveBelongingValue},
-                {EnumPersonalityStats.NB, envModRValues.NurtureBelongingValue}
-            };
-
-            EnumPersonalityStats highestModRStat = default;
-            double highestModRValue = double.MinValue;
-
-            foreach (var kvp in allEnvModRValues)
-            {
-                if (kvp.Value > highestModRValue)
-                {
-                    highestModRValue = kvp.Value;
-                    highestModRStat = kvp.Key;
-                }
-            }
-
-
-
-            EnumPersonalityStats lowestModRStat = default;
-            double lowestModRValue = double.MaxValue;
-
-            foreach (var kvp in allEnvModRValues)
-            {
-                if (kvp.Value < lowestModRValue)
-                {
-                    lowestModRValue = kvp.Value;
-                    lowestModRStat = kvp.Key;
-                }
-            }
-
-            EnumPersonalityStats mostImpactfulModRStat = default;
-            double mostImpactfulModRValue = 0;
-            double characterCorrespondingStatValue = 0;
-            bool couldBePositiveTrigger = false;
-
-            //Process highest modR Values
-
-            if (highestModRValue < 0)
-            {
-                couldBePositiveTrigger = false;
-            }
-            else
-            {
-                couldBePositiveTrigger = true;
-                //Find the corresponding stat of the character
-                if (highestModRStat == EnumPersonalityStats.L)
-                {
-                    characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.L;
-                }
-                else if (highestModRStat == EnumPersonalityStats.DB)
-                {
-                    characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.DB;
-                }
-                else if (highestModRStat == EnumPersonalityStats.NB)
-                {
-                    characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.NB;
-                }
-
-                highestModRValue = DMCalculationFunctions.ScaleSurvivalStatChange(highestModRValue, characterCorrespondingStatValue);
-            }
-
-            if (lowestModRStat == EnumPersonalityStats.L)
-            {
-                characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.L;
-            }
-            else if (lowestModRStat == EnumPersonalityStats.DB)
-            {
-                characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.DB;
-            }
-            else if (lowestModRStat == EnumPersonalityStats.NB)
-            {
-                characterCorrespondingStatValue = selfMainCPort.characterPhysical.Stats.NB;
-            }
-
-            lowestModRValue = DMCalculationFunctions.ScaleSurvivalStatChange(lowestModRValue, characterCorrespondingStatValue);
-            lowestModRValue = DMCalculationFunctions.RiskAdjustment(lowestModRValue, selfMainCPort.characterPsyche.RiskAversion);
-
-            //Default to positive trigger. e.g. negatve: 3, positive: 5, deafult: positive 5
-            if (lowestModRValue >= 0)
-            {
-                mostImpactfulModRStat = highestModRStat;
-                mostImpactfulModRValue = highestModRValue;
-
-                //default to negative trigger. (Positive trigger is actually negative. e.g. Positive: -2, Negative: -5, default -5)
-            }
-            else if (!couldBePositiveTrigger)
-            {
-                mostImpactfulModRStat = lowestModRStat;
-                mostImpactfulModRValue = lowestModRValue;
-            }
-            // e.g. Positive: 5, Negative: -2, now actually compare
-            else if (couldBePositiveTrigger)
-            {
-
-                //Now actually compare
-                if (Math.Abs(lowestModRValue) >= Math.Abs(highestModRValue))
-                {
-                    mostImpactfulModRStat = lowestModRStat;
-                    mostImpactfulModRValue = lowestModRValue;
-                }
-                else
-                {
-                    mostImpactfulModRStat = highestModRStat;
-                    mostImpactfulModRValue = highestModRValue;
-                }
-            }
-
-
-
-            if (mostImpactfulModRValue >= selfMainCPort.characterPsyche.ExpectationLearningThreshold)
-            {
-                //Trigger learning process 
-                learningProcess.LearningProcessExpectationalTrigger();
-            }
+            learningProcess.LearningProcessTrigger(expectationalTriggerData);
         }
+
+
     }
 
-    //called from repercussion
-    public void CheckGroundedTrigger(double lValue, double dbValue, double nbValue)
+    //Check if it activates the grounded trigger. Should be linked to when it experiences the repercussions
+    public void CheckGroundedTrigger(double lRepercussion, double dbRepercussion, double nbRepercussion)
     {
-        double scaledLValue = DMCalculationFunctions.ScaleSurvivalStatChange(
-            lValue,
-            selfMainCPort.characterPhysical.Stats.L
-        );
-        double scaledDBValue = DMCalculationFunctions.ScaleSurvivalStatChange(
-            dbValue,
-            selfMainCPort.characterPhysical.Stats.DB
-        );
-        double scaledNBValue = DMCalculationFunctions.ScaleSurvivalStatChange(
-            nbValue,
-            selfMainCPort.characterPhysical.Stats.NB
-        );
-
-        double maxValue = Math.Max(scaledLValue, Math.Max(scaledDBValue, scaledNBValue));
+        double lRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(lRepercussion, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
+        double dbRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(dbRepercussion, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
+        double nbRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(nbRepercussion, selfMainCPort.characterPhysical.Stats.NB, selfMainCPort.characterPsyche.RiskAversion);
 
         double groundedThreshold = selfMainCPort.characterPsyche.GroundedLearningThreshold;
 
-        if (maxValue >= groundedThreshold)
+        var triggerData = new TriggerData(
+        //Pass the raw values. Learning will apply the change
+        new RelationshipValues((float)lRepercussion, (float)dbRepercussion, (float)nbRepercussion),
+        livelihoodTriggered: lRepercussionAdjusted >= groundedThreshold,
+        defensiveBelongingTriggered: dbRepercussionAdjusted >= groundedThreshold,
+        nurtureBelongingTriggered: nbRepercussionAdjusted >= groundedThreshold
+    );
+
+        if (triggerData.AnyTriggered)
         {
-            //Trigger learning process 
-            DecisionMemory decisionMemory = selfMainCPort.characterPsyche.DecisionMemoryBank;
-            ScenarioMemory scenarioMemory = selfMainCPort.characterPsyche.ScenarioMemoryBank;
-            learningProcess.LearningProcessGroundedTrigger(new RelationshipValues((float)scaledLValue, (float)scaledDBValue, (float)scaledNBValue));
+            learningProcess.LearningProcessTrigger(triggerData);
         }
     }
 
     // Grounded trigger using environmental relationships. Not from repercussions but from checking surroundings (identity detector)
+    //Commented out because I don't think you should learn before the repercussions actually happen. Or else what are you actually learning?
+    //Also the envCportToSubIdMap does not consider repercussions? It is just using expectations for some reason. It needs to react to something
+    /**
     public void CheckGroundedTrigger(
         Dictionary<CharacterMainCPort, SubIdentifierRelationshipNodeInfo> envCPortToSubIdMap)
     {
@@ -229,4 +164,5 @@ public class TriggerProcessing : MonoBehaviour
             learningProcess.LearningProcessGroundedTrigger(maxModRValues);
         }
     }
+    **/
 }

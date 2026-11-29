@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
+using System.Globalization;
 
 //Utility functions for DM Functions
 public static class DMCalculationFunctions
@@ -15,28 +16,35 @@ public static class DMCalculationFunctions
     private static readonly Regex ComplexTermRegex = new(
        @"(?<entity>F\((?<entity_index>-?\d+)\)|A|N)-(?<relation>ModR|PR|SR):(?<stat>L|DB|NB|B)\((?<target>E\((?<target_index>-?\d+)\)|N|A|-(?<specific>\w+)-)\)",
        RegexOptions.Compiled);
-        //A-ModR:DB(N)
+    //A-ModR:DB(N)
 
     private static readonly Regex SimpleTermRegex = new(
-        @"(?:(?<stat>L|DB|NB)\((?<target>A|N|F\((?<fIndex>-?\d+)\))\)|E\((?<eIndex>-?\d+)\))",
-        RegexOptions.Compiled);
+    @"(?<stat>L|DB|NB)\((?<target>A|N|F\((?<fIndex>-?\d+)\)|E\((?<eIndex>-?\d+)\))\)",
+    RegexOptions.Compiled);
 
     private static readonly Regex EmpTermRegex = new(
-        @"Emp\((A|N)\-(A|N)\)",
+        @"Emp\((?<origin>A|N)\-(?<end>A|N)\)",
         RegexOptions.Compiled);
 
+    // Accepts negatives, decimals, exponents, and values wrapped in parentheses by Num()
+    private const string NumPattern = @"\(?-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\)?";
     private static readonly Regex ScaleChgRegex = new(
-        @"ScaleChg\((?<initial_value>\d+)\,(?<change_value>\d+)\)",
+        @"ScaleChg\(\s*(?<initial_value>" + NumPattern + @")\s*,\s*(?<change_value>" + NumPattern + @")\s*\)",
         RegexOptions.Compiled);
+
+    // Culture-safe, parenthesised so "10 - -5" and "2 * -3" evaluate correctly
+    private static string Num(double v) =>
+        "(" + v.ToString("R", CultureInfo.InvariantCulture) + ")";
+
+    private static double ParseNum(string s) =>
+        double.Parse(s.Trim('(', ')'), NumberStyles.Float, CultureInfo.InvariantCulture);
     // Function to parse dynamic terms like N-ModR:L(E(1))
     //Could add F- or friend into this later on. Friend as target too
+
+
     public static double ParseComplexTerm(Match match, CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
     {
-
-        if (!match.Success)
-        {
-            throw new ArgumentException("Invalid match passed to ParseComplexTerm");
-        }
+        if (!match.Success) throw new ArgumentException("Invalid match passed to ParseComplexTerm");
         //1. Find Entity
         //2. Find Target
         //3. Find Target in Relationship (from Entity)
@@ -45,244 +53,138 @@ public static class DMCalculationFunctions
         string relationType = match.Groups["relation"].Value;
         string stat = match.Groups["stat"].Value;
         string target = match.Groups["target"].Value;
-        //see if it is averaging target. Usually this means this has multiple targets
-        List<CharacterMainCPort> entityObjects = new();
-        //1. Get entity
-        if (entity == "A")
+
+        if (relationType != "ModR")
+            throw new ArgumentException($"Relationship type not implemented yet: {relationType}");
+
+        // 1. Entities (whose view of the relationship we want)
+        var entities = new List<CharacterMainCPort>();
+        //enemy. Default is agent's enemies. If want to do env enemies, could do N-env 
+        if (entity == "A") entities.Add(agent);
+        else if (entity == "N") entities.Add(env);
+        else
         {
-            entityObjects.Add(agent);
-        }
-        else if (entity == "N")
-        {
-            entityObjects.Add(env);
-        }
-        else if (entity.StartsWith("F("))
-        {
-            int entityIndex = int.Parse(match.Groups["entity_index"].Value);
-            if (entityIndex == -1)
-            {
-                entityObjects = agent.characterPsyche.FriendsRanked.ToList();
-            }
-            else
-            {
-                entityObjects.Add(agent.characterPsyche.FriendsRanked[entityIndex]);
-            }
-            //Need to do E(
+            int idx = int.Parse(match.Groups["entity_index"].Value);
+            var friends = agent.characterPsyche.FriendsRanked;
+            if (idx == -1) entities.AddRange(friends);
+            else if (idx >= 0 && idx < friends.Count) entities.Add(friends[idx]);
         }
 
+        if (entities.Count == 0)
+        {
+            Debug.Log($"No entity found for '{match.Value}'. Returning 0.");
+            return 0;
+        }
+
+        // 2. Average the stat over every (entity -> target) relationship node found
         //2. Obtain Target
         //Agent or env need to be found through tree  and enemies and friends need to be found through the list of enemies and friends
         //Agent or Env: Character Main CPort to include the character physical and psyche to find in the relationship trees
         //Enemies
-        List<CharacterMainCPort> targetAgentOrEnv = new();
-        List<SubIdentifierNode> targetEnemiesOrFriends = new();
-        if (target == "A")
+        double total = 0;
+        int count = 0;
+        foreach (CharacterMainCPort entityChar in entities)
         {
-            targetAgentOrEnv.Add(agent);
+            foreach (NeScenarioNode node in GetTargetRelationshipNodes(match, target, entityChar, agent, env, envInAgentRPTNode))
+            {
+                if (node == null) continue;
+                RelationshipValues v = node.ModRValues;
+                total += stat switch
+                {
+                    "L" => v.LivelihoodValue,
+                    "DB" => v.DefensiveBelongingValue,
+                    "NB" => v.NurtureBelongingValue,
+                    "B" => (v.DefensiveBelongingValue + v.NurtureBelongingValue) / 2,
+                    _ => throw new ArgumentException($"Unknown stat: {stat}")
+                };
+                count++;
+            }
         }
-        else if (target == "N")
+
+        if (count == 0)
         {
-            targetAgentOrEnv.Add(env);
-            //enemy. Default is agent's enemies. If want to do env enemies, could do N-env and would have to implement
+            Debug.Log($"No relationship nodes found for '{match.Value}'. Returning 0.");
+            return 0;
         }
-        else if (target.StartsWith("E("))
+        return total / count;
+    }
+
+    private static IEnumerable<NeScenarioNode> GetTargetRelationshipNodes(
+        Match match, string target, CharacterMainCPort entityChar,
+        CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
+    { 
+        //If entity is agent and target is env, then will use parameter
+        //If entity is agent and target is not env, then will have to find it either in enemy or friend
+        //If entity is not agent, then will have to find identity in the entity's RPT. If doesn't exist, then cannot calculate
+        if (target == "A") { yield return GetRelationshipNode(entityChar, agent, agent, env, envInAgentRPTNode); yield break; }
+        if (target == "N") { yield return GetRelationshipNode(entityChar, env, agent, env, envInAgentRPTNode); yield break; }
+
+        if (target.StartsWith("E("))
         {
-            int targetIndex = int.Parse(match.Groups["target_index"].Value);
+            // The entity's own enemy list
+            int idx = int.Parse(match.Groups["target_index"].Value);
             //this is when E(-1). So want to see all of the average of the enemy
             //in future if needed not average but culmulative sum, then can use E(-2)
-            if (targetIndex == -1)
+            if (idx == -1)
             {
-                //shallow copy so not by reference
-                targetEnemiesOrFriends = agent.characterPsyche.EnemiesCPortToSubNode.Values.ToList();
+                foreach (SubIdentifierNode enemyNode in entityChar.characterPsyche.EnemiesCPortToSubNode.Values)
+                    yield return enemyNode.GetMainRelationshipNode();
             }
-            //normal. Like E(0) or E(1)
             else
             {
-                targetEnemiesOrFriends.Add(GetEnemyByIndex(agent, targetIndex));
+                SubIdentifierNode enemyNode = GetEnemyByIndex(entityChar, idx);
+                if (enemyNode != null) yield return enemyNode.GetMainRelationshipNode();
             }
+            yield break;
         }
-        else if (target.StartsWith("-"))
+
+        if (target.StartsWith("-"))
         {
-            //CharactersDictionary is the list of all characters. NEED TO DO THIS
-            foreach (CharacterMainCPort character in GlobalCharacterDictionary.AllCharacters)
-            {
-                string specific = match.Groups["specific"].Value;
-                if (character.Name == specific)
-                {
-                    targetAgentOrEnv.Add(character);
-                    break;
-                }
-            }
+            string specific = match.Groups["specific"].Value;
+            CharacterMainCPort named = GlobalCharacterDictionary.AllCharacters.FirstOrDefault(c => c.Name == specific);
+            if (named != null) yield return GetRelationshipNode(entityChar, named, agent, env, envInAgentRPTNode);
         }
-
-        if (targetAgentOrEnv != null && targetEnemiesOrFriends != null)
-        {
-            // 1. Get total of all stats of interest for target
-            // 2. Divide by totalCount to get average
-            double statOfInterest = 0;
-            int totalCount = 0;
-            //loop through all entities
-            foreach (CharacterMainCPort entityObject in entityObjects)
-            {
-                // Select the appropriate relationship sheet based on the relation type
-
-                //Get Target from Entity
-                if (targetAgentOrEnv.Count == 0 && targetEnemiesOrFriends.Count == 0)
-                {
-                    Debug.Log("No targetSO found when calculating average. Returning 0.");
-                    return 0;
-                }
-                else if (entityObjects.Count == 0)
-                {
-                    Debug.Log("No entitySO found when calculating average. Returning 0.");
-                    return 0;
-                }
-                else
-                {
-                    //If entity is agent and target is env, then will use parameter
-                    //If entity is agent and target is not env, then will have to find it either in enemy or friend
-                    //If entity is not agent, then will have to find identity in the entity's RPT. If doesn't exist, then cannot calculate
-
-                    //Find Target values in agent
-                    List<RelationshipValues> targetInAgentRelationshipValues = null;
-                    if (entity == "A" && target == "N")
-                    {
-                        //Only ModR right now because it is same as PR. Need to implement SR
-                        targetInAgentRelationshipValues.Add(
-                            relationType switch
-                            {
-                                "ModR" => envInAgentRPTNode.ModRValues,
-                                _ => throw new ArgumentException($"Unknown relationship type: {relationType}")
-                            }
-                        );
-                        //perception of self
-                    }
-                    else if (entity == "A" && target == "A")
-                    {
-                        //Find the main relationship node which is context = none
-                        SubIdentifierNode selfIdentifierNode = agent.characterPsyche.GetSelfSubIdentifier();
-                        NeScenarioNode mainRelationshipNode = selfIdentifierNode.ScenarioRelationshipNode;
-
-                        targetInAgentRelationshipValues.Add(
-                                relationType switch
-                                {
-                                    "ModR" => mainRelationshipNode.ModRValues,
-                                    _ => throw new ArgumentException($"Unknown relationship type: {relationType}")
-                                }
-                            );
-                    }
-                    else if (entity == "N" && target == "A")
-                    {
-                        List<EnumAppearanceCharacteristics> agentAppearances = agent.characterPhysical.appearanceCharacteristics;
-                        List<EnumActionCharacteristics> agentActions = agent.characterPhysical.actionCharacteristics;
-                        SubIdentifierNode envSubIdentifierNode = env.characterPsyche.GetSelfSubIdentifier();
-                        SubIdentifierNode foundAgentInEnvRPT = AdaptiveIdentifierFunctions.FindSubidentifierNodeWithAppearanceAndAction(env.characterPsyche.RelationshipPersonalTree, envSubIdentifierNode.Parent.Identifier, agentAppearances, agentActions);
-
-                        NeScenarioNode mainRelationshipNode = foundAgentInEnvRPT.ScenarioRelationshipNode;
-
-                        targetInAgentRelationshipValues.Add(
-                                relationType switch
-                                {
-                                    "ModR" => mainRelationshipNode.ModRValues,
-                                    _ => throw new ArgumentException($"Unknown relationship type: {relationType}")
-                                }
-                            );
-                    }
-                    else if (entity == "N" && target == "N")
-                    {
-                        SubIdentifierNode envSubIdentifierNode = env.characterPsyche.GetSelfSubIdentifier();
-                        NeScenarioNode mainRelationshipNode = envSubIdentifierNode.ScenarioRelationshipNode;
-                        targetInAgentRelationshipValues.Add(
-                                relationType switch
-                                {
-                                    "ModR" => mainRelationshipNode.ModRValues,
-                                    _ => throw new ArgumentException($"Unknown relationship type: {relationType}")
-                                }
-                            );
-
-                        //goes through all the enemy sheet
-                    }
-                    else if (target.StartsWith("E("))
-                    {
-                        foreach (SubIdentifierNode enemyNode in targetEnemiesOrFriends)
-                        {
-                            //Get main RN (action context = none)
-                            NeScenarioNode mainRelationshipNode = enemyNode.GetMainRelationshipNode();
-                            if (mainRelationshipNode != null)
-                            {
-                                targetInAgentRelationshipValues.Add(
-                                    relationType switch
-                                    {
-                                        "ModR" => mainRelationshipNode.ModRValues,
-                                        _ => throw new ArgumentException($"Unknown relationship type: {relationType}")
-                                    }
-                                );
-                            }
-                            else
-                            {
-                                Debug.LogWarning("No main relationship node found for enemy node when parsing complex terms");
-                            }
-
-                        }
-                    }
-
-
-                    foreach (var targetInAgentRelationshipValue in targetInAgentRelationshipValues)
-                    {
-                        statOfInterest += stat switch
-                        {
-                            "L" => targetInAgentRelationshipValue.LivelihoodValue,
-                            "DB" => targetInAgentRelationshipValue.DefensiveBelongingValue,
-                            "NB" => targetInAgentRelationshipValue.NurtureBelongingValue,
-                            "B" => (targetInAgentRelationshipValue.DefensiveBelongingValue + targetInAgentRelationshipValue.NurtureBelongingValue) / 2,
-                            _ => throw new ArgumentException($"Unknown stat: {stat}")
-                        };
-
-                        //Found a stat and record an increase in the count
-                        totalCount += 1;
-
-                    }
-                }
-            }
-            //return average
-            Debug.Log("Average Target of " + target + " is " + statOfInterest / totalCount + " Total count: " + totalCount + " stat of interest value: " + statOfInterest);
-            return statOfInterest / totalCount;
-        }
-
-        throw new ArgumentException($"Unable to parse complex term: {match}");
     }
 
+    // Relationship node of `to` as seen from `from`'s relationship tree
+    private static NeScenarioNode GetRelationshipNode(
+        CharacterMainCPort from, CharacterMainCPort to,
+        CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
+    {
+        if (from == agent && to == env) return envInAgentRPTNode;
+
+        if (from == to)
+            return from.characterPsyche.GetSelfSubIdentifier().ScenarioRelationshipNode;
+
+        SubIdentifierNode fromSelf = from.characterPsyche.GetSelfSubIdentifier();
+        SubIdentifierNode found = AdaptiveIdentifierFunctions.FindSubidentifierNodeWithAppearanceAndAction(
+            from.characterPsyche.RelationshipPersonalTree,
+            fromSelf.Parent.Identifier,
+            to.characterPhysical.appearanceCharacteristics,
+            to.characterPhysical.actionCharacteristics);
+
+        if (found == null)
+            Debug.LogWarning($"{from.Name} has no relationship node for {to.Name}.");
+        return found?.ScenarioRelationshipNode;
+    }
+
+
+
+    // 0-based now, to match F(n) and ParseSimpleTerm
     public static SubIdentifierNode GetEnemyByIndex(CharacterMainCPort agent, int index)
     {
-        if (index <= 0 || index > agent.characterPsyche.EnemiesRanked.Count)
-        {
-            return null;
-        }
-
-        CharacterMainCPort enemy = agent.characterPsyche.EnemiesRanked[index - 1];
-
-        return agent.characterPsyche.EnemiesCPortToSubNode[enemy];
+        var ranked = agent.characterPsyche.EnemiesRanked;
+        if (index < 0 || index >= ranked.Count) return null;
+        return agent.characterPsyche.EnemiesCPortToSubNode[ranked[index]];
     }
+
 
     public static double ParseScaleChangeTerm(Match match)
     {
-        // Match the pattern "ScaleChg(10,3)"
-        if (!match.Success)
-        {
-            throw new ArgumentException("Invalid match passed to ParseScaleChange");
-        }
-
-
-
-        string special = match.Groups["special"].Value;
-        double initialValue = double.Parse(match.Groups["initial_value"].Value);
-        double changeValue = double.Parse(match.Groups["change_value"].Value);
-
+        if (!match.Success) throw new ArgumentException("Invalid match passed to ParseScaleChange");
+        double initialValue = ParseNum(match.Groups["initial_value"].Value);
+        double changeValue = ParseNum(match.Groups["change_value"].Value);
         return ScaleSurvivalStatChange(changeValue, initialValue);
-
-
-        // Handle unmatched terms
-        throw new ArgumentException($"Unable to parse special term: {match}");
     }
 
     public static double ParseSimpleTerm(Match match, CharacterMainCPort agent, CharacterMainCPort env)
@@ -468,82 +370,48 @@ public static class DMCalculationFunctions
 
     public static string EvaluateCustomFunctionsUntilDone(string formula)
     {
-        bool containsCustomFunctions = true;
-
-        // Keep evaluating custom functions until no custom functions remain
-        while (containsCustomFunctions)
-        {
-            string previousFormula = formula;
-
-            // Resolve custom functions (Mathf.Max, Mathf.Min) in the formula
-            formula = EvaluateCustomFunctions(formula);
-
-            // If the formula has changed after evaluation, continue processing
-            containsCustomFunctions = !formula.Equals(previousFormula);
-        }
-        Debug.Log("Final formula: " + formula);
-        // Once all custom functions are resolved, evaluate the basic expression
-        return EvaluateBasicExpression(formula).ToString();
+        formula = EvaluateCustomFunctions(formula);
+        return EvaluateBasicExpression(formula).ToString("R", CultureInfo.InvariantCulture);
     }
 
     public static string EvaluateCustomFunctions(string formula)
     {
-        bool hasCustomFunction = false;
-
-        // Keep looping until no more Mathf.Max or Mathf.Min are present
         while (formula.Contains("Mathf.Max") || formula.Contains("Mathf.Min"))
         {
-            Debug.Log("Formula while looping for custom functions: " + formula);
-            // Look for the next occurrence of Mathf.Max or Mathf.Min
-            int startIndex = formula.LastIndexOf("Mathf.Max");
+            // The last-starting function can't contain another one, so it is always innermost
+            int maxIdx = formula.LastIndexOf("Mathf.Max");
+            int minIdx = formula.LastIndexOf("Mathf.Min");
+            bool isMax = maxIdx > minIdx;
+            int startIndex = isMax ? maxIdx : minIdx;
 
-            bool isMaxFunction = true;
-            if (startIndex < formula.LastIndexOf("Mathf.Min"))
-            {
-                startIndex = formula.LastIndexOf("Mathf.Min");
-                isMaxFunction = false;
-            }
-
-            if (startIndex == -1) break;
-
-            string functionName = isMaxFunction ? "Mathf.Max" : "Mathf.Min";
             int openParen = formula.IndexOf('(', startIndex);
             int closeParen = FindMatchingParenthesis(formula, openParen);
-
-            // Extract the arguments between parentheses
-            string args = formula.Substring(openParen + 1, closeParen - openParen - 1).Trim();
-
-            // Split the arguments properly
-            string[] splitArgs = SplitArguments(args);
+            string[] splitArgs = SplitArguments(formula.Substring(openParen + 1, closeParen - openParen - 1));
 
             if (splitArgs.Length != 2)
-            {
-                Debug.LogError("Error: Expected exactly 2 arguments for " + functionName + " but found " + splitArgs.Length);
-                return formula; // Or handle the error appropriately
-            }
+                throw new ArgumentException($"{(isMax ? "Mathf.Max" : "Mathf.Min")} expects 2 arguments but got {splitArgs.Length} in: {formula}");
 
-            // Now resolve the arguments by evaluating them fully before computing the result
-            double arg1 = EvaluateBasicExpression(splitArgs[0].Trim());
-            double arg2 = EvaluateBasicExpression(splitArgs[1].Trim());
+            double a = EvaluateBasicExpression(splitArgs[0]);
+            double b = EvaluateBasicExpression(splitArgs[1]);
+            double result = isMax ? Math.Max(a, b) : Math.Min(a, b);
 
-            // Compute result using Mathf.Max or Mathf.Min
-            double result = isMaxFunction
-                ? Mathf.Max((float)arg1, (float)arg2)
-                : Mathf.Min((float)arg1, (float)arg2);
-
-            // Replace the function call with its result
-            formula = formula.Substring(0, startIndex) + result.ToString() + formula.Substring(closeParen + 1);
-
-            hasCustomFunction = true;  // We found and processed a custom function
+            formula = formula.Substring(0, startIndex) + Num(result) + formula.Substring(closeParen + 1);
         }
-
-        // If no custom functions were found, return the formula as is
-        if (!hasCustomFunction)
-        {
-            return formula;
-        }
-
         return formula;
+    }
+
+    // Now throws instead of silently returning 0, so a typo in a formula string is visible
+    public static double EvaluateBasicExpression(string expression)
+    {
+        try
+        {
+            using var table = new DataTable();
+            return Convert.ToDouble(table.Compute(expression, string.Empty), CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Could not evaluate expression '{expression}': {ex.Message}", ex);
+        }
     }
 
     private static string TranslateEnumToString(EnumPersonalityStats stat)
@@ -676,22 +544,6 @@ public static class DMCalculationFunctions
     }
 
 
-    /// Evaluates a mathematical expression as a double.
-    public static double EvaluateBasicExpression(string expression)
-    {
-        try
-        {
-            DataTable table = new DataTable();
-            object result = table.Compute(expression, string.Empty);
-            return Convert.ToDouble(result);
-        }
-        catch (Exception ex)
-        {
-            Debug.LogError($"Error evaluating expression: {expression}. Exception: {ex.Message}");
-            return 0;
-        }
-    }
-
     //Adjust change based on starting value
     public static double ScaleSurvivalStatChange(double delta, double current, double max = 100)
     {
@@ -703,326 +555,325 @@ public static class DMCalculationFunctions
         return changeValue * riskAversionLevel/40;
     }
 
-    //Ni decision making
+
+    public static double ScaleAndRiskAdjust(double value, double stat, double riskAversion)
+    {
+        double scaled = ScaleSurvivalStatChange(value, stat);
+
+        if (scaled < 0)
+            scaled = RiskAdjustment(scaled, riskAversion);
+
+        return scaled;
+    }
+
+    // Ni decision making: scores every perspective of a decision and tracks the best (largest positive)
+    // and worst (largest negative) predicted change.
     public static DMReturnPredictorCalculations CalculateSimplePositiveAndNegativePredictorChange(
-        RelationshipValues modR, List<Perspective> perspectives, EnumPersonalityStats targetStat, AllStats allInitialStats, int habitCountDecision, 
+        RelationshipValues modR, List<Perspective> perspectives, EnumPersonalityStats targetStat, AllStats allInitialStats, int habitCountDecision,
         CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode, bool isSiOrNiCrave)
     {
+        CharacterPsyche psyche = agent.characterPsyche;
+
         double largestPositivePredictorValue = double.MinValue;
-        double largestNegativePredictorValue = double.MaxValue;
         double largestPositivePredictorChange = double.MinValue;
-        double largestNegativePredictorChange = double.MaxValue;
+
+        // 0 = no downside found. Only a change below 0 counts as a risk, so a decision with
+        // purely positive outcomes is never treated as risky.
+        double largestNegativePredictorChange = 0;
+        double largestNegativePredictorValue = 0; // only meaningful if negativePerspective != null
+
         Perspective positivePerspective = null;
-        Perspective negativePerspective = null;
+        Perspective negativePerspective = null; // stays null when there is no downside
         EnumPersonalityStats largestPositivePredictorStat = targetStat; // Default to the target stat
         EnumPersonalityStats largestNegativePredictorStat = targetStat; // Default to the target stat
-        
 
         string targetStatString = TranslateEnumToString(targetStat);
 
-        //Sort desired target at front (always at front regardless of habitcounter) then organize by habit
-        List<Perspective> sortedHabitPerspectives = perspectives.OrderByDescending(p => p.Target == targetStatString)
+        // Perspectives on the target stat always come first, then the rest are ordered by habit
+        List<Perspective> sortedHabitPerspectives = perspectives
+            .OrderByDescending(p => p.Target == targetStatString)
             .ThenByDescending(p => p.HabitCounter)
             .ToList();
 
-        //get the targetStat change that matters
-        //This is the goal and perspective of the decision
-        for (int i = 0; i < sortedHabitPerspectives.Count && i <= agent.characterPsyche.PerspectiveAbility; i++)
+        // The character can only evaluate PerspectiveAbility perspectives with their formulas.
+        // The iteration at i == PerspectiveAbility is the fallback: instead of running a formula,
+        // it uses the decision node's ModR for the target stat.
+        // (The fallback only runs when there are more perspectives than the character can evaluate.)
+        for (int i = 0; i < sortedHabitPerspectives.Count && i <= psyche.PerspectiveAbility; i++)
         {
+            bool isFallback = i == psyche.PerspectiveAbility;
+
+            // In the fallback this is the first perspective beyond the ability limit. It is only used
+            // for attribution so downstream code reading positivePerspective.Name never hits a null.
+            Perspective perspective = sortedHabitPerspectives[i];
 
             string target;
-            double predictorValue = 0;
-            double changeValue = 0;
+            double predictorValue;   // Expected stat value after the decision (start + change)
+            double changeValue;      // Raw expected change, before survival scaling, opportunism, and habit
 
-            //Will only consider if not enough perspective ability to cover it all
-            if (i == agent.characterPsyche.PerspectiveAbility)
+            if (isFallback)
             {
+                // Fallback: use the decision's ModR on the target stat
                 target = targetStatString;
-                //Don't have target looking into L(F), L(N), etc.
+
                 switch (target)
                 {
-                    case "L(A)":
-                        changeValue = modR.LivelihoodValue;
-                        break;
-                    case "DB(A)":
-                        changeValue = modR.DefensiveBelongingValue;
-                        break;
-                    case "NB(A)":
-                        changeValue = modR.NurtureBelongingValue;
-                        break;
-                    default:
-                        continue; // Skip if target is not recognized (I don't have ModR for others yet)
+                    case "L(A)": changeValue = modR.LivelihoodValue; break;
+                    case "DB(A)": changeValue = modR.DefensiveBelongingValue; break;
+                    case "NB(A)": changeValue = modR.NurtureBelongingValue; break;
+                    default: continue; // ModR only exists for the character's own stats right now
                 }
 
                 predictorValue = changeValue + allInitialStats.StatOfInterest(target);
-
             }
             else
             {
-                target = sortedHabitPerspectives[i].Target;
-                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(sortedHabitPerspectives[i].Predictor,
-                    sortedHabitPerspectives[i].Target, agent, env, envInAgentRPTNode);
+                // Normal path: run the perspective's formula
+                target = perspective.Target;
+                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(
+                    perspective.Predictor, perspective.Target, agent, env, envInAgentRPTNode);
             }
-                
 
+            // Stat value before the decision, so each adjustment below is only added once
+            double startingValue = predictorValue - changeValue;
 
-            //all stat calculations will be adjusted based on initial stats
+            // Scale the change by how low the stat currently is (lower stat = bigger swing)
             double adjustedChangeValue = ScaleSurvivalStatChange(changeValue, allInitialStats.StatOfInterest(target));
 
-            Debug.Log(sortedHabitPerspectives[i].Name + " predictor value: " + predictorValue + " Change value: " + changeValue + "adjusted change value: " + adjustedChangeValue);
-
-            if (isSiOrNiCrave)
+            // Opportunism: only on non-target stats, for Si/Ni cravings (remove the second condition to apply everywhere)
+            if (isSiOrNiCrave && target != targetStatString)
             {
-                adjustedChangeValue = OpportunismAdjustment(adjustedChangeValue, agent.characterPsyche.OpportunismLevel);
+                adjustedChangeValue = OpportunismAdjustment(adjustedChangeValue, psyche.OpportunismLevel);
             }
 
+            // Habit from the decision, plus the perspective's own habit only when a real perspective was
+            // evaluated (the fallback has no perspective of its own, matching the complex version)
+            double totalHabitContribution = HabitContribution(habitCountDecision, psyche.MaxHabitCounter, psyche.HabitualTendencies);
+            if (!isFallback)
+            {
+                totalHabitContribution += HabitContribution(perspective.HabitCounter, psyche.MaxHabitCounter, psyche.HabitualTendencies);
+            }
 
-            //Add the habit contribution from both the decision and the perspective
-            double habitDecisionContribution = HabitContribution(habitCountDecision, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
-            double habitPerspectiveContribution = HabitContribution(sortedHabitPerspectives[i].HabitCounter, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
+            // Habit softens risks and boosts rewards, so it is added to the change either way
+            double adjustedChangeWithHabit = adjustedChangeValue + totalHabitContribution;
 
-            double totalHabitContribution = habitDecisionContribution + habitPerspectiveContribution;
+            // Start + adjusted change, so the raw change isn't counted twice
+            double predictorValueWithHabit = startingValue + adjustedChangeWithHabit;
 
-            double adjustedChangeValueWithHabit = adjustedChangeValue + totalHabitContribution;
-            double predictorValueWithHabit = predictorValue + adjustedChangeValueWithHabit;
-            Debug.Log("Adjusted change value with habit: " + adjustedChangeValueWithHabit + " predictor value with habit: " + predictorValueWithHabit);
-            //evaluate the greatest change for perspectives
-            if (adjustedChangeValueWithHabit > largestPositivePredictorChange)
+            Debug.Log(perspective.Name + (isFallback ? " (ModR fallback)" : "") +
+                " raw change: " + changeValue + " adjusted change with habit: " + adjustedChangeWithHabit +
+                " predictor value: " + predictorValueWithHabit);
+
+            // Track the best perspective
+            if (adjustedChangeWithHabit > largestPositivePredictorChange)
             {
                 largestPositivePredictorValue = predictorValueWithHabit;
-                largestPositivePredictorChange = adjustedChangeValueWithHabit;
-                positivePerspective = sortedHabitPerspectives[i];
+                largestPositivePredictorChange = adjustedChangeWithHabit;
+                positivePerspective = perspective;
                 largestPositivePredictorStat = TranslatePersonalityStringToEnum(target);
             }
 
-            if (adjustedChangeValueWithHabit < largestNegativePredictorChange)
+            // Track the worst perspective. Strictly below 0, so only real downsides register
+            if (adjustedChangeWithHabit < largestNegativePredictorChange)
             {
-                Debug.Log("Checking negative predictor with: " + sortedHabitPerspectives[i].Name);
                 largestNegativePredictorValue = predictorValueWithHabit;
-                largestNegativePredictorChange = adjustedChangeValueWithHabit;
-                negativePerspective = sortedHabitPerspectives[i];
+                largestNegativePredictorChange = adjustedChangeWithHabit;
+                negativePerspective = perspective;
                 largestNegativePredictorStat = TranslatePersonalityStringToEnum(target);
             }
-
-
         }
+
         DMReturnPredictorCalculations returnValues = new();
         returnValues.SetPredictorValues(largestPositivePredictorValue, largestNegativePredictorValue);
         returnValues.SetChangeValues(largestPositivePredictorChange, largestNegativePredictorChange);
         returnValues.SetPerspectives(positivePerspective, negativePerspective);
         returnValues.SetPersonalityStats(largestPositivePredictorStat, largestNegativePredictorStat);
 
-
         return returnValues;
     }
 
-    //Change return value to class
+    // Maps the target string to the goal's ModR change. ModR only exists for the character's own stats right now.
+    private static bool TryGetModRChange(RelationshipValues modR, string target, out double change)
+    {
+        switch (target)
+        {
+            case "L(A)": change = modR.LivelihoodValue; return true;
+            case "DB(A)": change = modR.DefensiveBelongingValue; return true;
+            case "NB(A)": change = modR.NurtureBelongingValue; return true;
+            default: change = 0; return false;
+        }
+    }
+
+    // Ni decision making for multi-step (complex) goals: scores the overall goal's perspectives and the
+    // current step's perspectives, tracking the best (largest positive) and worst (largest negative) change.
     public static DMReturnPredictorCalculations CalculateComplexPositiveAndNegativePredictorChange(
         RelationshipValues goalModR, DecisionSO decisionSO, EnumPersonalityStats targetStat, AllStats allInitialStats, int habitCountDecision,
         CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode, bool isSiOrNiCrave)
     {
+        CharacterPsyche psyche = agent.characterPsyche;
+
         double largestPositivePredictorValue = double.MinValue;
         double largestNegativePredictorValue = double.MaxValue;
         double largestPositivePredictorChange = double.MinValue;
-        double largestNegativePredictorChange = double.MaxValue;
+        double largestNegativePredictorChange = 0;   // 0 = no downside found (see risk-tracking note)
         EnumPersonalityStats largestPositivePredictorStat = targetStat; // Default to the target stat
         EnumPersonalityStats largestNegativePredictorStat = targetStat; // Default to the target stat
         Perspective positivePerspective = null;
         Perspective negativePerspective = null;
 
-        //Determine the complex goal step
-        int complexGoalStep = 0;
+        string targetStatString = TranslateEnumToString(targetStat);
 
-        //Saved or remembered step in decision
-        if (agent.characterPsyche.Decision_Step_Tracker.TryGetValue(decisionSO, out int step))
+        // Records a scored perspective if it is the new best or worst
+        void Track(double change, double predictorValue, Perspective perspective, string target)
         {
-            complexGoalStep = step;
-        }
-        else
-        {
-            //If doesn't exist, then create dictionary
-            agent.characterPsyche.Decision_Step_Tracker[decisionSO] = 0;
-        }
-
-        //Perspective of overall goal
-        List<Perspective> goalPerspectives = decisionSO.Perspectives;
-        //Perspective of the action in complex action currently on
-        DecisionSO actionDecisionSO = decisionSO.ComplexGoalListOfDecisions[complexGoalStep];
-        List<Perspective> actionPerspectives = actionDecisionSO.Perspectives;
-
-        List<Perspective> sortedHabitGoalPerspectives = goalPerspectives.OrderByDescending(p => p.Target == targetStat.ToString()).
-            ThenByDescending(p => p.HabitCounter).ToList();
-        List<Perspective> sortedHabitActionPerspectives = actionPerspectives.OrderByDescending(p => p.Target == targetStat.ToString()).
-            ThenByDescending(p => p.HabitCounter).ToList();
-
-
-
-        //get the targetStat change that matters
-        //CONSIDER: The goal perspective only looks at the target stat and not any other ones
-        for (int i = 0; i <= sortedHabitGoalPerspectives.Count && i <= agent.characterPsyche.PerspectiveAbility; i++)
-        {
-            string target;
-            double predictorValue = 0;
-            double changeValue = 0;
-
-            //if doesn't go through all perspectives or goes through all of it (so essentially will always do this), will consider Goal ModR of target
-            if (i == agent.characterPsyche.PerspectiveAbility || i == sortedHabitActionPerspectives.Count)
+            if (change > largestPositivePredictorChange)
             {
-                target = targetStat.ToString();
-                switch (target)
-                {
-                    case "L(A)":
-                        changeValue = goalModR.LivelihoodValue;
-                        break;
-                    case "DB(A)":
-                        changeValue = goalModR.DefensiveBelongingValue;
-                        break;
-                    case "NB(A)":
-                        changeValue = goalModR.NurtureBelongingValue;
-                        break;
-                    default:
-                        continue; // Skip if target is not recognized (I don't have ModR for others yet)
-                }
-
-                predictorValue = changeValue + allInitialStats.StatOfInterest(target);
-            }
-            else
-            {
-                target = sortedHabitGoalPerspectives[i].Target;
-
-                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(sortedHabitGoalPerspectives[i].Predictor,
-                    sortedHabitGoalPerspectives[i].Target, agent, env, envInAgentRPTNode);
-            }
-
-
-
-            double adjustedChangeValue = ScaleSurvivalStatChange(changeValue, allInitialStats.StatOfInterest(target));
-
-            //adjust value depending on which step and progress inclination
-
-            //calculate selfefficacy score. This will change the amount of steps it is on
-            //Adjusted so self-efficacy is maxed at 100
-            double selfEfficacyScore = ((100 - agent.characterPsyche.SelfEfficacy * 150 / 100 + 50) / 100);
-            //If high in self-efficacy, feels like there's not a lot of steps to get to goal. Lower self-efficacy score is better 
-            double totalStepsPerceived = decisionSO.ComplexGoalListOfDecisions.Count * selfEfficacyScore;
-            //how close are they to goal. Closer they are, the more they are enticed by it
-            double progressPerceived = Math.Min(complexGoalStep + 1 / totalStepsPerceived, 1);
-
-            //Adjusted score based on how close they feel they are to goal and how much they care about progress with how much progress they feel they are making
-            //predictorValue - changeValue = starting value.
-            //So calculate the change adjusted and add with the starting value at end
-            double goalAdjustedPredictorValue = changeValue * progressPerceived + agent.characterPsyche.ProgressInclination / totalStepsPerceived + (predictorValue - changeValue);
-
-            double goalAdjustedChangeValue = changeValue + goalAdjustedPredictorValue - predictorValue;
-
-            //Add habit contribution
-            double habitDecisionContribution = HabitContribution(habitCountDecision, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
-            double habitPerspectiveContribution = HabitContribution(sortedHabitGoalPerspectives[i].HabitCounter, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
-            double totalHabitContribution = habitDecisionContribution + habitPerspectiveContribution;
-            double goalAdjustedChangeValueWithHabit = goalAdjustedChangeValue + totalHabitContribution;
-            double goalAdjustedPredictorValueWithHabit = goalAdjustedPredictorValue + totalHabitContribution;
-
-            Debug.Log("Name of goal perspective: " + sortedHabitGoalPerspectives[i].Name + " Predictor Value: " + predictorValue +
-                " Goal predicted value with progression values + habit: " + goalAdjustedPredictorValueWithHabit +
-                " Goal adjusted change value with habit: " + goalAdjustedChangeValueWithHabit);
-
-
-            //evaluate the greatest change for perspectives
-            if (goalAdjustedChangeValueWithHabit > largestPositivePredictorChange)
-            {
-                largestPositivePredictorValue = goalAdjustedPredictorValueWithHabit;
-                largestPositivePredictorChange = goalAdjustedChangeValueWithHabit;
-                positivePerspective = sortedHabitGoalPerspectives[i];
+                largestPositivePredictorValue = predictorValue;
+                largestPositivePredictorChange = change;
+                positivePerspective = perspective;
                 largestPositivePredictorStat = TranslatePersonalityStringToEnum(target);
             }
 
-            if (goalAdjustedChangeValueWithHabit < largestNegativePredictorChange)
-            {
-                largestNegativePredictorValue = goalAdjustedPredictorValueWithHabit;
-                largestNegativePredictorChange = goalAdjustedChangeValueWithHabit;
-                negativePerspective = sortedHabitGoalPerspectives[i];
-                largestNegativePredictorStat = TranslatePersonalityStringToEnum(target);
-            }
-
-
-        }
-
-        //Alongside the goal, will also look at the specific action required
-        for (int i = 0; i < sortedHabitActionPerspectives.Count && i <= agent.characterPsyche.PerspectiveAbility; i++)
-        {
-            string target;
-            double predictorValue = 0;
-            double changeValue = 0;
-
-            //if doesn't go through all perspectives, will consider ModR
-            if (i == agent.characterPsyche.PerspectiveAbility)
-            {
-                target = targetStat.ToString();
-
-                //uses goal ModR
-                switch (target)
-                {
-                    case "L(A)":
-                        changeValue = goalModR.LivelihoodValue;
-                        break;
-                    case "DB(A)":
-                        changeValue = goalModR.DefensiveBelongingValue;
-                        break;
-                    case "NB(A)":
-                        changeValue = goalModR.NurtureBelongingValue;
-                        break;
-                    default:
-                        continue; // Skip if target is not recognized (I don't have ModR for others yet)
-                }
-
-                predictorValue = changeValue + allInitialStats.StatOfInterest(target);
-            }
-            else
-            {
-                target = sortedHabitActionPerspectives[i].Target;
-                //check for internal opportunities. See greatest change for what is highest need for 
-
-                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(sortedHabitGoalPerspectives[i].Predictor,
-                    sortedHabitGoalPerspectives[i].Target, agent, env, envInAgentRPTNode);
-            }
-
-
-
-            double adjustedChangeValue = ScaleSurvivalStatChange(changeValue, allInitialStats.StatOfInterest(target));
-
-            //Opportunism adjustment
-            if(isSiOrNiCrave)
-            {
-                adjustedChangeValue = OpportunismAdjustment(adjustedChangeValue, agent.characterPsyche.OpportunismLevel);
-            }
-
-            //Get habit contribution
-            double habitDecisionContribution = HabitContribution(decisionSO.HabitCounter, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
-            double habitPerspectiveContribution = HabitContribution(sortedHabitActionPerspectives[i].HabitCounter, agent.characterPsyche.MaxHabitCounter, agent.characterPsyche.HabitualTendencies);
-            double totalHabitContribution = habitDecisionContribution + habitPerspectiveContribution;
-
-            double adjustedChangeValueWithHabit = adjustedChangeValue + totalHabitContribution;
-            double predictorValueWithHabit = predictorValue + adjustedChangeValueWithHabit;
-
-            //evaluate the greatest change for perspectives
-            if (adjustedChangeValueWithHabit > largestPositivePredictorChange)
-            {
-                largestPositivePredictorValue = predictorValueWithHabit;
-                largestPositivePredictorChange = adjustedChangeValueWithHabit;
-                positivePerspective = sortedHabitActionPerspectives[i];
-                largestPositivePredictorStat = TranslatePersonalityStringToEnum(target);
-            }
-
-            if (adjustedChangeValueWithHabit < largestNegativePredictorChange)
+            if (change < largestNegativePredictorChange)
             {
                 largestNegativePredictorValue = predictorValue;
-                largestNegativePredictorChange = changeValue;
-                negativePerspective = sortedHabitActionPerspectives[i];
+                largestNegativePredictorChange = change;
+                negativePerspective = perspective;
                 largestNegativePredictorStat = TranslatePersonalityStringToEnum(target);
             }
+        }
 
+        // Habit from the decision plus (when there is a real perspective) the perspective itself
+        double Habit(Perspective perspective)
+        {
+            double habit = HabitContribution(habitCountDecision, psyche.MaxHabitCounter, psyche.HabitualTendencies);
+            if (perspective != null)
+                habit += HabitContribution(perspective.HabitCounter, psyche.MaxHabitCounter, psyche.HabitualTendencies);
+            return habit;
+        }
 
+        // Which step of the complex goal the character is on (remembered between calls)
+        int stepCount = decisionSO.ComplexGoalListOfDecisions.Count;
+        if (stepCount == 0)
+            throw new ArgumentException($"Complex decision '{decisionSO.name}' has no steps in ComplexGoalListOfDecisions.");
 
+        int complexGoalStep = 0;
+        if (psyche.Decision_Step_Tracker.TryGetValue(decisionSO, out int step))
+            complexGoalStep = step;
+        else
+            psyche.Decision_Step_Tracker[decisionSO] = 0;
+        complexGoalStep = Math.Max(0, Math.Min(complexGoalStep, stepCount - 1)); // guard a stale step
+
+        // Overall goal perspectives and the perspectives of the step the character is currently on.
+        // Perspectives on the target stat sort first, then by habit.
+        List<Perspective> sortedGoalPerspectives = decisionSO.Perspectives
+            .OrderByDescending(p => p.Target == targetStatString)
+            .ThenByDescending(p => p.HabitCounter).ToList();
+        List<Perspective> sortedActionPerspectives = decisionSO.ComplexGoalListOfDecisions[complexGoalStep].Perspectives
+            .OrderByDescending(p => p.Target == targetStatString)
+            .ThenByDescending(p => p.HabitCounter).ToList();
+
+        // Progress math doesn't depend on which perspective is being scored, so compute it once.
+        // Higher self-efficacy = fewer steps perceived (floored at 1 so it can't hit 0 and divide by zero).
+        double selfEfficacyScore = (100 - psyche.SelfEfficacy * 150 / 100 + 50) / 100;
+        double totalStepsPerceived = Math.Max(1.0, stepCount * selfEfficacyScore);
+        // The closer they feel to the goal, the more enticing it is
+        double progressPerceived = Math.Min((complexGoalStep + 1) / totalStepsPerceived, 1.0);
+        // Flat bonus for how much they care about progress
+        double progressBonus = psyche.ProgressInclination / totalStepsPerceived;
+
+        // ---- GOAL PERSPECTIVES ----
+        // Scores up to PerspectiveAbility perspectives with their formulas. The last iteration (i == goalLimit)
+        // always runs as the fallback: it uses the goal's ModR on the target stat, so the goal itself is
+        // always considered even if the character can't evaluate every perspective.
+        int goalLimit = Math.Min(sortedGoalPerspectives.Count, psyche.PerspectiveAbility);
+        for (int i = 0; i <= goalLimit; i++)
+        {
+            bool isFallback = i == goalLimit;
+
+            // In the fallback there's no real perspective: the first one is only used for attribution,
+            // so downstream code that reads positivePerspective.Name doesn't hit a null (its habit isn't counted).
+            Perspective perspective = isFallback
+                ? (sortedGoalPerspectives.Count > 0 ? sortedGoalPerspectives[0] : null)
+                : sortedGoalPerspectives[i];
+
+            string target;
+            double predictorValue;   // Expected stat value after the decision (start + change)
+            double changeValue;      // Raw expected change
+
+            if (isFallback)
+            {
+                target = targetStatString;
+                if (!TryGetModRChange(goalModR, target, out changeValue)) continue;
+                predictorValue = changeValue + allInitialStats.StatOfInterest(target);
+            }
+            else
+            {
+                target = perspective.Target;
+                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(
+                    perspective.Predictor, perspective.Target, agent, env, envInAgentRPTNode);
+            }
+
+            // Stat value before the decision, so each adjustment below is only added once
+            double startingValue = predictorValue - changeValue;
+
+            // Lower stat = bigger swing
+            double adjustedChange = ScaleSurvivalStatChange(changeValue, allInitialStats.StatOfInterest(target));
+
+            // Weight by perceived progress toward the goal and add the progress bonus
+            double goalAdjustedChange = adjustedChange * progressPerceived + progressBonus;
+
+            // Habit softens risks and boosts rewards, so it is added either way
+            double goalAdjustedChangeWithHabit = goalAdjustedChange + Habit(isFallback ? null : perspective);
+
+            Debug.Log("Goal perspective: " + perspective?.Name + (isFallback ? " (ModR fallback)" : "") +
+                " Raw change: " + changeValue + " Adjusted change with progress + habit: " + goalAdjustedChangeWithHabit);
+
+            Track(goalAdjustedChangeWithHabit, startingValue + goalAdjustedChangeWithHabit, perspective, target);
+        }
+
+        // ---- ACTION PERSPECTIVES (current step) ----
+        // Same idea, but the ModR fallback only runs if the character can't evaluate every perspective
+        // (same rule as the simple version), and there is no progress weighting.
+        for (int i = 0; i < sortedActionPerspectives.Count && i <= psyche.PerspectiveAbility; i++)
+        {
+            bool isFallback = i == psyche.PerspectiveAbility;
+            Perspective perspective = sortedActionPerspectives[i]; // in the fallback: attribution only
+
+            string target;
+            double predictorValue;
+            double changeValue;
+
+            if (isFallback)
+            {
+                // The goal's ModR, as before
+                target = targetStatString;
+                if (!TryGetModRChange(goalModR, target, out changeValue)) continue;
+                predictorValue = changeValue + allInitialStats.StatOfInterest(target);
+            }
+            else
+            {
+                target = perspective.Target;
+                (predictorValue, changeValue) = Translate_String_To_Formula_Calculations(
+                    perspective.Predictor, perspective.Target, agent, env, envInAgentRPTNode);
+            }
+
+            double startingValue = predictorValue - changeValue;
+
+            double adjustedChange = ScaleSurvivalStatChange(changeValue, allInitialStats.StatOfInterest(target));
+
+            // Opportunism: only on non-target stats, for Si/Ni cravings
+            if (isSiOrNiCrave && target != targetStatString)
+            {
+                adjustedChange = OpportunismAdjustment(adjustedChange, psyche.OpportunismLevel);
+            }
+
+            double adjustedChangeWithHabit = adjustedChange + Habit(isFallback ? null : perspective);
+
+            Debug.Log("Action perspective: " + perspective.Name + (isFallback ? " (ModR fallback)" : "") +
+                " Raw change: " + changeValue + " Adjusted change with habit: " + adjustedChangeWithHabit);
+
+            Track(adjustedChangeWithHabit, startingValue + adjustedChangeWithHabit, perspective, target);
         }
 
         DMReturnPredictorCalculations returnValues = new DMReturnPredictorCalculations();
@@ -1030,7 +881,6 @@ public static class DMCalculationFunctions
         returnValues.SetChangeValues(largestPositivePredictorChange, largestNegativePredictorChange);
         returnValues.SetPerspectives(positivePerspective, negativePerspective);
         returnValues.SetPersonalityStats(largestPositivePredictorStat, largestNegativePredictorStat);
-
 
         return returnValues;
     }
@@ -1046,51 +896,27 @@ public static class DMCalculationFunctions
         return habitContribution;
     }
 
-    public static (double predictor, double change) Translate_String_To_Formula_Calculations(string formula, string target, CharacterMainCPort agent,
-        CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
+    public static (double predictor, double change) Translate_String_To_Formula_Calculations(
+    string formula, string target, CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
     {
-
-        // Replace special terms in the formula
-        formula = RegexReplaceLoop(formula, EmpTermRegex, match =>
-            ParseEmpTerm(match, agent, env, envInAgentRPTNode).ToString());
-
-        // Step 3: Replace Complex Terms like N-ModR:DB(A)
-        formula = RegexReplaceLoop(formula, ComplexTermRegex, match =>
-            ParseComplexTerm(match, agent, env, envInAgentRPTNode).ToString());
-
-        // Step 4: Replace Simple Terms like DB(A)
-        formula = RegexReplaceLoop(formula, SimpleTermRegex, match =>
-        {
-            return ParseSimpleTerm(match, agent, env).ToString();
-        });
-
-        // Replace scale terms (these scale the change in accordance to the initial values)
-        formula = RegexReplaceLoop(formula, ScaleChgRegex, match =>
-            ParseScaleChangeTerm(match).ToString());
-        // Evaluate custom functions
+        formula = ResolveTerms(formula, agent, env, envInAgentRPTNode);
         formula = EvaluateCustomFunctionsUntilDone(formula);
-
-
         double predictorValue = EvaluateBasicExpression(formula);
 
+        target = ResolveTerms(target, agent, env, envInAgentRPTNode);
+        double targetValue = EvaluateBasicExpression(target);
 
-        //Parse through the target
-        while (SimpleTermRegex.IsMatch(target))
-        {
-            target = SimpleTermRegex.Replace(target,
-                match => ParseSimpleTerm(match, agent, env).ToString());
-        }
-
-        while (ComplexTermRegex.IsMatch(target))
-        {
-            target = ComplexTermRegex.Replace(target,
-                match => ParseComplexTerm(match, agent, env, envInAgentRPTNode).ToString());
-        }
-
-        double targetValue = double.Parse(target);
-
-        // Evaluate the final expression (without functions)
         return (predictor: predictorValue, change: predictorValue - targetValue);
+    }
+
+    private static string ResolveTerms(string s, CharacterMainCPort agent, CharacterMainCPort env, NeScenarioNode envInAgentRPTNode)
+    {
+        // Order matters: Emp, then complex (contains simple-looking L(A)), then simple, then ScaleChg
+        s = RegexReplaceLoop(s, EmpTermRegex, m => Num(ParseEmpTerm(m, agent, env, envInAgentRPTNode)));
+        s = RegexReplaceLoop(s, ComplexTermRegex, m => Num(ParseComplexTerm(m, agent, env, envInAgentRPTNode)));
+        s = RegexReplaceLoop(s, SimpleTermRegex, m => Num(ParseSimpleTerm(m, agent, env)));
+        s = RegexReplaceLoop(s, ScaleChgRegex, m => Num(ParseScaleChangeTerm(m)));
+        return s;
     }
 
     private static string RegexReplaceLoop(string input, Regex regex, Func<Match, string> replacer)

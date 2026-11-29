@@ -5,6 +5,24 @@ using UnityEngine;
 
 public static class RepercussionFunctions
 {
+    //Simplified repercussion. Could remove if i wanted to and just input into the trigger processing directly. This is just a wrapper for the trigger processing. In future need to implement the consequences
+    //Includes expectational triggers too. These include the envCPortSubIDMap as the actual repercussion. Then compare to the RPT
+    public static void ImplementRepercussion(
+        SubIdentifierNode sourceNode,
+        EnumActionCharacteristics actionContext,
+        TriggerProcessing triggerProcessing,
+        RelationshipValues envInRPTExpectedModRValues,
+        float lRepercussion = 0,
+        float dbRepercussion = 0,
+        float nbRepercussion = 0)
+
+        //In future, will incoroporate the repercussion calculations with the equatiosn (I forgot what the equations used in the regex in the Decision Maing functions uses
+    {
+        //Process the triggers
+        triggerProcessing.CheckGroundedTrigger(lRepercussion, dbRepercussion, nbRepercussion);
+        triggerProcessing.CheckExpectationalTrigger(envInRPTExpectedModRValues, lRepercussion, dbRepercussion, nbRepercussion);
+    }
+
     //Add Relationship Values from Repercussion
     //Get subidentity, then get the change, and add the relationship change based on LR
 
