@@ -57,12 +57,14 @@ public class LearningProcess : MonoBehaviour
         if (current == null || trigger.Values == null)
             return;
 
+        float adjustedLearningRate = DMCalculationFunctions.LearningRateAdjustment(learningRate, trigger.HabitCounter);
+
         if (trigger.LivelihoodTriggered)
         {
             double currentLAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.LivelihoodValue, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
             double triggerLAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.LivelihoodValue, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
             current.LivelihoodValue +=
-                ((float)triggerLAdjusted - (float)currentLAdjusted) * learningRate;
+                ((float)triggerLAdjusted - (float)currentLAdjusted) * adjustedLearningRate;
         }
             
 
@@ -71,7 +73,7 @@ public class LearningProcess : MonoBehaviour
             double currentDBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.DefensiveBelongingValue, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
             double triggerDBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.DefensiveBelongingValue, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
             current.DefensiveBelongingValue +=
-                ((float)triggerDBAdjusted - (float)currentDBAdjusted) * learningRate;
+                ((float)triggerDBAdjusted - (float)currentDBAdjusted) * adjustedLearningRate;
         }
 
 
@@ -80,7 +82,7 @@ public class LearningProcess : MonoBehaviour
             double currentNBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(current.NurtureBelongingValue, selfMainCPort.characterPhysical.Stats.NB, characterPsyche.RiskAversion);
             double triggerNBAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(trigger.Values.NurtureBelongingValue, selfMainCPort.characterPhysical.Stats.NB, characterPsyche.RiskAversion);
             current.NurtureBelongingValue +=
-                ((float)triggerNBAdjusted - (float)currentNBAdjusted) * learningRate;
+                ((float)triggerNBAdjusted - (float)currentNBAdjusted) * adjustedLearningRate;
         }
            
     }

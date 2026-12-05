@@ -555,6 +555,13 @@ public static class DMCalculationFunctions
         return changeValue * riskAversionLevel/40;
     }
 
+    public static float LearningRateAdjustment(double learningRate, int habitCounter, double lambda = 0.1, double beta = 0.5)
+    {
+        //learningRate: inital LR
+        //habitCounter: number of times the decision has been made
+        //lambda: decay rate, beta: shape of the decay curve
+        return (float)(learningRate / Math.Pow(1.0 + lambda * habitCounter, beta));
+    }
 
     public static double ScaleAndRiskAdjust(double value, double stat, double riskAversion)
     {

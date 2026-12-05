@@ -12,6 +12,7 @@ public static class RepercussionFunctions
         EnumActionCharacteristics actionContext,
         TriggerProcessing triggerProcessing,
         RelationshipValues envInRPTExpectedModRValues,
+        int habitCounter,
         float lRepercussion = 0,
         float dbRepercussion = 0,
         float nbRepercussion = 0)
@@ -19,8 +20,8 @@ public static class RepercussionFunctions
         //In future, will incoroporate the repercussion calculations with the equatiosn (I forgot what the equations used in the regex in the Decision Maing functions uses
     {
         //Process the triggers
-        triggerProcessing.CheckGroundedTrigger(lRepercussion, dbRepercussion, nbRepercussion);
-        triggerProcessing.CheckExpectationalTrigger(envInRPTExpectedModRValues, lRepercussion, dbRepercussion, nbRepercussion);
+        triggerProcessing.CheckGroundedTrigger(habitCounter, lRepercussion, dbRepercussion, nbRepercussion);
+        triggerProcessing.CheckExpectationalTrigger(envInRPTExpectedModRValues, habitCounter, lRepercussion, dbRepercussion, nbRepercussion);
     }
 
     //Add Relationship Values from Repercussion

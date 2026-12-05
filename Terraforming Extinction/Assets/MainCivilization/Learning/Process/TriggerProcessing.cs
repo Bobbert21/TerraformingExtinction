@@ -8,17 +8,20 @@ using UnityEngineInternal;
 public readonly struct TriggerData
 {
     public readonly RelationshipValues Values;
+    public readonly int HabitCounter;
     public readonly bool LivelihoodTriggered;
     public readonly bool DefensiveBelongingTriggered;
     public readonly bool NurtureBelongingTriggered;
 
     public TriggerData(
         RelationshipValues values,
+        int habitCounter,
         bool livelihoodTriggered,
         bool defensiveBelongingTriggered,
         bool nurtureBelongingTriggered)
     {
         Values = values;
+        HabitCounter = habitCounter;
         LivelihoodTriggered = livelihoodTriggered;
         DefensiveBelongingTriggered = defensiveBelongingTriggered;
         NurtureBelongingTriggered = nurtureBelongingTriggered;
@@ -41,7 +44,7 @@ public class TriggerProcessing : MonoBehaviour
 
     //This compares the expectation and the actual change in stats. Receives from stats from repercussions. If satsifies, then sends to learning process
     //Parameters needed: The RPT env relationship values and the repercussion stats. 
-    public void CheckExpectationalTrigger(RelationshipValues envInRPTExpectedModRValues, 
+    public void CheckExpectationalTrigger(RelationshipValues envInRPTExpectedModRValues, int habitCounter,
         double lRepercussion, double dbRepercussion, double nbRepercussion)
     {
         //1. Check if the change in stats (with survival + risk adjusted) exceeds character's expectation threshold
@@ -68,6 +71,7 @@ public class TriggerProcessing : MonoBehaviour
         TriggerData expectationalTriggerData = new TriggerData(
             //Pass the raw values. Learning will apply the change
             new RelationshipValues((float)lRepercussion, (float)dbRepercussion, (float)nbRepercussion),
+            habitCounter,
             livelihoodTriggered: lDiff >= expectationalThreshold,
             defensiveBelongingTriggered: dbDiff >= expectationalThreshold,
             nurtureBelongingTriggered: nbDiff >= expectationalThreshold
@@ -85,7 +89,7 @@ public class TriggerProcessing : MonoBehaviour
     }
 
     //Check if it activates the grounded trigger. Should be linked to when it experiences the repercussions
-    public void CheckGroundedTrigger(double lRepercussion, double dbRepercussion, double nbRepercussion)
+    public void CheckGroundedTrigger(int habitCounter,double lRepercussion, double dbRepercussion, double nbRepercussion)
     {
         double lRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(lRepercussion, selfMainCPort.characterPhysical.Stats.L, selfMainCPort.characterPsyche.RiskAversion);
         double dbRepercussionAdjusted = DMCalculationFunctions.ScaleAndRiskAdjust(dbRepercussion, selfMainCPort.characterPhysical.Stats.DB, selfMainCPort.characterPsyche.RiskAversion);
@@ -96,6 +100,7 @@ public class TriggerProcessing : MonoBehaviour
         var triggerData = new TriggerData(
         //Pass the raw values. Learning will apply the change
         new RelationshipValues((float)lRepercussion, (float)dbRepercussion, (float)nbRepercussion),
+        habitCounter,
         livelihoodTriggered: lRepercussionAdjusted >= groundedThreshold,
         defensiveBelongingTriggered: dbRepercussionAdjusted >= groundedThreshold,
         nurtureBelongingTriggered: nbRepercussionAdjusted >= groundedThreshold
